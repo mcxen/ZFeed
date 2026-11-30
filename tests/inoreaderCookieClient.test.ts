@@ -86,12 +86,13 @@ describe('xajax encoding', () => {
     ]);
     expect(body).toContain('xjxfun=set_fav');
     expect(body).toContain('xjxr=');
+    // 必须是字面量 xjxargs[]，不能是 URLSearchParams 的 xjxargs%5B%5D
+    expect(body).toContain('xjxargs[]=');
+    expect(body).not.toContain('xjxargs%5B%5D=');
+    expect(body).toContain(`xjxargs[]=${encodeURIComponent('S51331500698')}`);
+    expect(body).toContain(`xjxargs[]=${encodeURIComponent('N1')}`);
     expect(body).toContain(
-      `xjxargs%5B%5D=${encodeURIComponent('S51331500698')}`,
-    );
-    expect(body).toContain(`xjxargs%5B%5D=${encodeURIComponent('N1')}`);
-    expect(body).toContain(
-      `xjxargs%5B%5D=${encodeURIComponent(JSON.stringify({ progress: '', undo: 0 }))}`,
+      `xjxargs[]=${encodeURIComponent(JSON.stringify({ progress: '', undo: 0 }))}`,
     );
   });
 
@@ -161,7 +162,10 @@ describe('cookie HTTP calls', () => {
     const readCall = mockedAxios.post.mock.calls[0];
     expect(readCall[0]).toContain('xjxfun=read_article');
     expect(readCall[1]).toContain('read_article');
+    expect(readCall[1]).toContain('xjxargs[]=');
+    expect(readCall[1]).not.toContain('xjxargs%5B%5D=');
     expect(readCall[1]).toContain(encodeURIComponent('"51331500698":2'));
+    expect(readCall[1]).toContain('xjxargs[]=*');
 
     const favCall = mockedAxios.post.mock.calls[1];
     expect(favCall[0]).toContain('xjxfun=set_fav');

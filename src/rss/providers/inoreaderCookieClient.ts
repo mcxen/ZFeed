@@ -69,14 +69,19 @@ export function encodeXajaxArg(value: XajaxArg): string {
   return JSON.stringify(value);
 }
 
+/**
+ * 组装 xajax 表单。键名必须保留字面量 `xjxargs[]`：
+ * `URLSearchParams` 会把 `[]` 编成 `%5B%5D`，Inoreader 的 `read_article` 会直接 400。
+ */
 export function buildXajaxBody(fun: string, args: readonly XajaxArg[]): string {
-  const params = new URLSearchParams();
-  params.set('xjxfun', fun);
-  params.set('xjxr', String(Date.now()));
+  const parts = [
+    `xjxfun=${encodeURIComponent(fun)}`,
+    `xjxr=${encodeURIComponent(String(Date.now()))}`,
+  ];
   for (const arg of args) {
-    params.append('xjxargs[]', encodeXajaxArg(arg));
+    parts.push(`xjxargs[]=${encodeURIComponent(encodeXajaxArg(arg))}`);
   }
-  return params.toString();
+  return parts.join('&');
 }
 
 export function isInoreaderOpmlBody(body: string): boolean {
@@ -196,10 +201,14 @@ export async function markInoreaderArticleRead(
 ): Promise<void> {
   const id = aid.trim();
   if (!id) return;
+  // 网页 xajax_read_article(id, multiple_type, params, do_not_ask, unread)
+  // 未传的末两参在线上编码为字面量 `*`；缺省会导致 Cloudflare/服务端 400。
   await postInoreaderXajax(baseUrl, cookieHeader, 'read_article', [
     { [id]: 2 },
     0,
     buildMinimalReadFeedParams(),
+    '*',
+    '*',
   ]);
 }
 

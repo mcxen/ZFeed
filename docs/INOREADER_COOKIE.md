@@ -163,9 +163,11 @@ xjxargs[]={                     // feed_params 快照（可精简，见下）
 
 实现建议（P0 最小集）：
 
+- 表单键名必须是字面量 `xjxargs[]=`（不要用 `URLSearchParams`，否则会变成 `xjxargs%5B%5D=` 并触发 `read_article` 400）
 - `xjxargs[0]`：`JSON.stringify({ [aid]: 2 })`
 - `xjxargs[1]`：`N0`
-- `xjxargs[2]`：至少带 `filter_type: "all_articles"`、`filter_id: -3`；`current_feed_ids` 可先空数组或上次 OPML/`print_articles` 缓存，再按失败率加字段
+- `xjxargs[2]`：至少带 `filter_type: "all_articles"`、`filter_id: -3`
+- `xjxargs[3]`、`xjxargs[4]`：字面量 `*`（对应 `do_not_ask` / `unread` 缺省）；缺少这两项时外站请求会 400
 
 全部标已读走 `id === false` 分支（`xajax_read_article(false, …)`），参数更重，**P1** 再冻。
 
