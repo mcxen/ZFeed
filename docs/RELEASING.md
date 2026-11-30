@@ -6,7 +6,7 @@
 
 1. 同步修改 `package.json` 和 `app.json` 中的版本号。
 2. 将准备发布的提交推送到 `main`。只有 `build_mode=release` 时才要求从 `main` 运行。
-3. 确认 `v<version>` tag 和同名 GitHub Release 尚不存在；工作流不会覆盖已有版本。
+3. 版本号写在 `package.json` / `app.json`。若同名 Release 已存在，工作流会 `--clobber` 更新附件。
 4. ZFeed 默认 **无遥测打包**：工作流会写入 `EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=false` 并跳过 Sentry 上传，**不再强制** Firebase / Sentry Secret。
 
    仍建议配置：
