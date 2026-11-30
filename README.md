@@ -14,7 +14,7 @@
 - **多源模式（可插拔 Provider 架构）**：
   - **本地 RSS（默认启用）**：开箱即用、无需登录，支持 RSS 2.0 / RSS 1.0 (RDF) / Atom 1.0 / JSON Feed 1.0/1.1 解析、网页地址自动发现 RSS 订阅源、HTTP `ETag` / `Last-Modified` 增量更新与 SQLite 本地持久化；内置精选中文/技术默认订阅源，支持零配置立即体验。
   - **Feedly（预备接入）**：内置 Feedly Cloud API v3 适配器（订阅拉取、阅读流同步、在线订阅/退订、远端已读/星标同步），支持通过 Personal / Developer Access Token 连接（已预留 OAuth 扩展边界）。
-  - **Inoreader（预备接入）**：内置 Inoreader / Google Reader API 适配器（支持 Access Token、`AppId`/`AppKey` 及兼容 GReader 协议的自定义端点，双向同步订阅、已读与星标状态）。
+  - **Inoreader**：支持 Free 网页 Cookie 登录（OPML 同步订阅 + 本地 RSS 拉正文 + xajax 回写已读/星标），以及 Pro / 自建 GReader（Access Token、`AppId`/`AppKey`）路径。详见 [`docs/INOREADER_COOKIE.md`](./docs/INOREADER_COOKIE.md)。
   - **后续扩展**：架构天然兼容 FreshRSS、Miniflux 等标准阅读器后端。
 - **纯净阅读与原生排版**：保留 `zhihu-minus-minus` 打造的 `tiqian-super-mini` 原生富文本排版引擎（支持离线 KaTeX 数学公式、代码块、表格、引用、图片画廊预览与长按保存），并保留 WebView 备选渲染、阅读进度自动保存与恢复、无图模式、字号/行高调节及性能模式。
 - **高效订阅管理**：支持 OPML 2.0 导入与导出（粘贴文本 / 剪贴板 / URL 抓取导入，按分组导出分享）、订阅源分组管理、单源阅读列表、全文/订阅源本地搜索、一键标为已读与本地阅读历史。

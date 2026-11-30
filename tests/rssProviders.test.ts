@@ -407,4 +407,72 @@ describe('inoreaderProvider (also FreshRSS / GReader compatible)', () => {
       expect.any(Object),
     );
   });
+
+  test('cookie mode testConnection uses OPML export', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      status: 200,
+      data: `<?xml version="1.0"?><opml version="2.0"><body>
+        <outline text="Folder">
+          <outline type="rss" text="Demo" xmlUrl="https://example.com/rss.xml" htmlUrl="https://example.com/" />
+        </outline>
+      </body></opml>`,
+      request: {
+        responseURL: 'https://www.inoreader.com/reader/subscriptions/export',
+      },
+    });
+
+    const cloudAccount: SourceAccount = {
+      id: 'ino-cookie',
+      type: 'inoreader',
+      name: 'Inoreader Cookie',
+      baseUrl: 'https://www.inoreader.com',
+      authStatus: 'ready',
+      createdAt: 1,
+    };
+
+    const res = await inoreaderProvider.testConnection(cloudAccount, {
+      cookieHeader: 'al=secret; ssid=abc',
+    });
+    expect(res.ok).toBe(true);
+    expect(res.message).toMatch(/1 个订阅源/);
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'https://www.inoreader.com/reader/subscriptions/export',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Cookie: 'al=secret; ssid=abc' }),
+      }),
+    );
+  });
+
+  test('cookie mode setStarredState posts set_fav for numeric aid', async () => {
+    mockedAxios.post.mockResolvedValue({ status: 200, data: '{"xjxobj":[]}' });
+    const cloudAccount: SourceAccount = {
+      id: 'ino-cookie',
+      type: 'inoreader',
+      name: 'Inoreader Cookie',
+      baseUrl: 'https://www.inoreader.com',
+      authStatus: 'ready',
+      createdAt: 1,
+    };
+
+    await inoreaderProvider.setStarredState(
+      cloudAccount,
+      'local-article',
+      '51331500698',
+      true,
+      { cookieHeader: 'al=secret; ssid=abc' },
+    );
+
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect.stringContaining('xjxfun=set_fav'),
+      expect.stringContaining('set_fav'),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Cookie: 'al=secret; ssid=abc' }),
+      }),
+    );
+    expect(rssRepository.setArticleStarred).toHaveBeenCalledWith(
+      'ino-cookie',
+      'local-article',
+      true,
+    );
+  });
 });

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { parseOpml } from '@/rss/opml';
 import {
   buildArticleId,
   buildFeedId,
@@ -15,6 +16,17 @@ import type {
   SourceAccount,
   SourceCredentials,
 } from '@/types/rss';
+import {
+  DEFAULT_INOREADER_BASE_URL,
+  fetchInoreaderOpml,
+  isInoreaderArticleAid,
+  markInoreaderArticleRead,
+  normalizeInoreaderBaseUrl,
+  requireCookieHeader,
+  resolveInoreaderAuthMode,
+  setInoreaderArticleStarred,
+} from './inoreaderCookieClient';
+import { localProvider } from './localProvider';
 import type {
   ConnectionTestResult,
   FeedSourceProvider,
@@ -22,8 +34,10 @@ import type {
   SyncResult,
 } from './types';
 
-export const DEFAULT_INOREADER_BASE_URL = 'https://www.inoreader.com';
+export { DEFAULT_INOREADER_BASE_URL };
+
 const REQUEST_TIMEOUT_MS = 15_000;
+const COOKIE_SYNC_CONCURRENCY = 4;
 
 interface InoreaderUserInfo {
   userId?: string;
@@ -63,9 +77,7 @@ interface InoreaderStreamResponse {
 }
 
 function getBaseUrl(account: SourceAccount): string {
-  return (account.baseUrl || DEFAULT_INOREADER_BASE_URL)
-    .trim()
-    .replace(/\/+$/, '');
+  return normalizeInoreaderBaseUrl(account.baseUrl);
 }
 
 function requireToken(credentials: SourceCredentials | null): string {
@@ -76,7 +88,19 @@ function requireToken(credentials: SourceCredentials | null): string {
   return token;
 }
 
-function buildHeaders(
+function requireAuthCredentials(
+  credentials: SourceCredentials | null,
+): SourceCredentials {
+  const mode = resolveInoreaderAuthMode(credentials);
+  if (mode === 'none' || !credentials) {
+    throw new Error(
+      '缺少 Inoreader 凭证：请网页登录（Free）或配置 Access Token（Pro / 自建）',
+    );
+  }
+  return credentials;
+}
+
+function buildApiHeaders(
   credentials: SourceCredentials | null,
 ): Record<string, string> {
   const headers: Record<string, string> = {
@@ -117,7 +141,7 @@ function mapInoreaderItem(
       item.origin?.htmlUrl,
     ) ??
     matchedFeed?.siteUrl ??
-    'https://www.inoreader.com';
+    DEFAULT_INOREADER_BASE_URL;
   const rawHtml = item.content?.content || item.summary?.content || '';
   const { html, firstImage } = sanitizeArticleHtml(rawHtml, link);
   const summary =
@@ -158,14 +182,207 @@ function mapInoreaderItem(
   };
 }
 
+function toErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    if (error.response?.status) return `HTTP ${error.response.status}`;
+    if (error.code === 'ECONNABORTED') return '请求超时';
+    return error.message || '网络请求失败';
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim();
+  }
+  return 'Inoreader 请求失败';
+}
+
+async function testConnectionCookie(
+  account: SourceAccount,
+  credentials: SourceCredentials,
+): Promise<ConnectionTestResult> {
+  const cookieHeader = requireCookieHeader(credentials);
+  const opml = await fetchInoreaderOpml(getBaseUrl(account), cookieHeader);
+  const entries = parseOpml(opml);
+  return {
+    ok: true,
+    userName: account.userName || account.name || 'Inoreader 用户',
+    userEmail: account.userEmail,
+    message: `Cookie 登录有效，OPML 含 ${entries.length} 个订阅源`,
+  };
+}
+
+async function testConnectionApi(
+  account: SourceAccount,
+  credentials: SourceCredentials,
+): Promise<ConnectionTestResult> {
+  const baseUrl = getBaseUrl(account);
+  const res = await axios.get<InoreaderUserInfo>(
+    `${baseUrl}/reader/api/0/user-info`,
+    {
+      timeout: REQUEST_TIMEOUT_MS,
+      headers: buildApiHeaders(credentials),
+    },
+  );
+  return {
+    ok: true,
+    userName: res.data.userName || res.data.userEmail || 'Inoreader 用户',
+    userEmail: res.data.userEmail,
+    message: 'Inoreader / GReader API 连接成功',
+  };
+}
+
+async function syncAllCookie(
+  account: SourceAccount,
+  credentials: SourceCredentials,
+): Promise<SyncResult> {
+  const cookieHeader = requireCookieHeader(credentials);
+  const now = Date.now();
+  const opml = await fetchInoreaderOpml(getBaseUrl(account), cookieHeader);
+  const entries = parseOpml(opml);
+  if (entries.length === 0) {
+    return {
+      syncedFeeds: 0,
+      failedFeeds: 0,
+      addedOrUpdatedArticles: 0,
+      errors: [],
+    };
+  }
+
+  const keepUrls = new Set<string>();
+  const feeds: RssFeed[] = [];
+  for (const entry of entries) {
+    keepUrls.add(entry.url);
+    const feed: RssFeed = {
+      accountId: account.id,
+      id: buildFeedId(entry.url),
+      url: entry.url,
+      siteUrl: entry.siteUrl,
+      title: entry.title || entry.url,
+      folderName: entry.folderName,
+      lastFetchedAt: now,
+      lastError: null,
+      createdAt: now,
+    };
+    feeds.push(feed);
+    await rssRepository.upsertFeed(feed);
+  }
+
+  const existing = await rssRepository.listFeeds(account.id);
+  for (const feed of existing) {
+    if (!keepUrls.has(feed.url)) {
+      await rssRepository.deleteFeed(account.id, feed.id);
+    }
+  }
+
+  let cursor = 0;
+  let syncedFeeds = 0;
+  let failedFeeds = 0;
+  let addedOrUpdatedArticles = 0;
+  const errors: Array<{ feedTitle: string; message: string }> = [];
+
+  const workers = Array.from(
+    { length: Math.min(COOKIE_SYNC_CONCURRENCY, feeds.length) },
+    async () => {
+      while (cursor < feeds.length) {
+        const index = cursor;
+        cursor += 1;
+        const feed = feeds[index];
+        try {
+          const count = await localProvider.syncFeed(account, feed, null);
+          syncedFeeds += 1;
+          addedOrUpdatedArticles += count;
+        } catch (error) {
+          failedFeeds += 1;
+          errors.push({
+            feedTitle: feed.title,
+            message: toErrorMessage(error),
+          });
+        }
+      }
+    },
+  );
+
+  await Promise.all(workers);
+  return { syncedFeeds, failedFeeds, addedOrUpdatedArticles, errors };
+}
+
+async function syncAllApi(
+  account: SourceAccount,
+  credentials: SourceCredentials,
+): Promise<SyncResult> {
+  const baseUrl = getBaseUrl(account);
+  const headers = buildApiHeaders(credentials);
+  const now = Date.now();
+
+  const subsRes = await axios.get<InoreaderSubscriptionListResponse>(
+    `${baseUrl}/reader/api/0/subscription/list?output=json`,
+    { timeout: REQUEST_TIMEOUT_MS, headers },
+  );
+
+  const subscriptions = subsRes.data?.subscriptions ?? [];
+  const feedMap = new Map<string, RssFeed>();
+  for (const sub of subscriptions) {
+    const remoteId = sub.id?.trim();
+    if (!remoteId) continue;
+    const feedUrl = extractFeedUrl(remoteId, sub.url);
+    const feed: RssFeed = {
+      accountId: account.id,
+      id: buildFeedId(feedUrl),
+      url: feedUrl,
+      remoteId,
+      siteUrl: resolveSafeHttpUrl(sub.htmlUrl),
+      title: sub.title?.trim() || feedUrl,
+      iconUrl: resolveSafeHttpUrl(sub.iconUrl, sub.htmlUrl),
+      folderName: sub.categories?.[0]?.label?.trim() || undefined,
+      lastFetchedAt: now,
+      lastError: null,
+      createdAt: now,
+    };
+    feedMap.set(remoteId, feed);
+    await rssRepository.upsertFeed(feed);
+  }
+
+  const [readingRes, starredRes] = await Promise.all([
+    axios.get<InoreaderStreamResponse>(
+      `${baseUrl}/reader/api/0/stream/contents/user/-/state/com.google/reading-list?n=100`,
+      { timeout: REQUEST_TIMEOUT_MS, headers },
+    ),
+    axios
+      .get<InoreaderStreamResponse>(
+        `${baseUrl}/reader/api/0/stream/contents/user/-/state/com.google/starred?n=100`,
+        { timeout: REQUEST_TIMEOUT_MS, headers },
+      )
+      .catch(() => ({ data: { items: [] } as InoreaderStreamResponse })),
+  ]);
+
+  const mergedMap = new Map<string, RssArticle>();
+  for (const rawItem of [
+    ...(starredRes.data?.items ?? []),
+    ...(readingRes.data?.items ?? []),
+  ]) {
+    const mapped = mapInoreaderItem(account.id, rawItem, feedMap, now);
+    if (mapped) mergedMap.set(mapped.id, mapped);
+  }
+
+  const articles = Array.from(mergedMap.values());
+  await rssRepository.upsertArticles(account.id, articles, {
+    syncRemoteFlags: true,
+  });
+
+  return {
+    syncedFeeds: feedMap.size,
+    failedFeeds: 0,
+    addedOrUpdatedArticles: articles.length,
+    errors: [],
+  };
+}
+
 export const inoreaderProvider: FeedSourceProvider = {
   meta: {
     type: 'inoreader',
     name: 'Inoreader',
-    badge: '预备接入',
+    badge: 'Cookie / API',
     description:
-      '基于 Inoreader / Google Reader API（支持 Access Token、可选 AppId/AppKey 及兼容 GReader 的 FreshRSS / Miniflux 地址）。',
-    statusLabel: '支持 GReader / Token',
+      'Free 用户可用网页登录 Cookie 同步订阅与回写已读/星标；Pro / 自建 GReader（FreshRSS / Miniflux）可继续使用 Access Token。',
+    statusLabel: 'Cookie 或 Token',
     capabilities: {
       supportsDirectFeedSubscribe: true,
       supportsRemoteSync: true,
@@ -180,91 +397,23 @@ export const inoreaderProvider: FeedSourceProvider = {
     account: SourceAccount,
     credentials: SourceCredentials | null,
   ): Promise<ConnectionTestResult> {
-    const baseUrl = getBaseUrl(account);
-    const res = await axios.get<InoreaderUserInfo>(
-      `${baseUrl}/reader/api/0/user-info`,
-      {
-        timeout: REQUEST_TIMEOUT_MS,
-        headers: buildHeaders(credentials),
-      },
-    );
-    return {
-      ok: true,
-      userName: res.data.userName || res.data.userEmail || 'Inoreader 用户',
-      userEmail: res.data.userEmail,
-      message: 'Inoreader / GReader API 连接成功',
-    };
+    const creds = requireAuthCredentials(credentials);
+    const mode = resolveInoreaderAuthMode(creds);
+    if (mode === 'cookie') {
+      return testConnectionCookie(account, creds);
+    }
+    return testConnectionApi(account, creds);
   },
 
   async syncAll(
     account: SourceAccount,
     credentials: SourceCredentials | null,
   ): Promise<SyncResult> {
-    const baseUrl = getBaseUrl(account);
-    const headers = buildHeaders(credentials);
-    const now = Date.now();
-
-    const subsRes = await axios.get<InoreaderSubscriptionListResponse>(
-      `${baseUrl}/reader/api/0/subscription/list?output=json`,
-      { timeout: REQUEST_TIMEOUT_MS, headers },
-    );
-
-    const subscriptions = subsRes.data?.subscriptions ?? [];
-    const feedMap = new Map<string, RssFeed>();
-    for (const sub of subscriptions) {
-      const remoteId = sub.id?.trim();
-      if (!remoteId) continue;
-      const feedUrl = extractFeedUrl(remoteId, sub.url);
-      const feed: RssFeed = {
-        accountId: account.id,
-        id: buildFeedId(feedUrl),
-        url: feedUrl,
-        remoteId,
-        siteUrl: resolveSafeHttpUrl(sub.htmlUrl),
-        title: sub.title?.trim() || feedUrl,
-        iconUrl: resolveSafeHttpUrl(sub.iconUrl, sub.htmlUrl),
-        folderName: sub.categories?.[0]?.label?.trim() || undefined,
-        lastFetchedAt: now,
-        lastError: null,
-        createdAt: now,
-      };
-      feedMap.set(remoteId, feed);
-      await rssRepository.upsertFeed(feed);
+    const creds = requireAuthCredentials(credentials);
+    if (resolveInoreaderAuthMode(creds) === 'cookie') {
+      return syncAllCookie(account, creds);
     }
-
-    const [readingRes, starredRes] = await Promise.all([
-      axios.get<InoreaderStreamResponse>(
-        `${baseUrl}/reader/api/0/stream/contents/user/-/state/com.google/reading-list?n=100`,
-        { timeout: REQUEST_TIMEOUT_MS, headers },
-      ),
-      axios
-        .get<InoreaderStreamResponse>(
-          `${baseUrl}/reader/api/0/stream/contents/user/-/state/com.google/starred?n=100`,
-          { timeout: REQUEST_TIMEOUT_MS, headers },
-        )
-        .catch(() => ({ data: { items: [] } as InoreaderStreamResponse })),
-    ]);
-
-    const mergedMap = new Map<string, RssArticle>();
-    for (const rawItem of [
-      ...(starredRes.data?.items ?? []),
-      ...(readingRes.data?.items ?? []),
-    ]) {
-      const mapped = mapInoreaderItem(account.id, rawItem, feedMap, now);
-      if (mapped) mergedMap.set(mapped.id, mapped);
-    }
-
-    const articles = Array.from(mergedMap.values());
-    await rssRepository.upsertArticles(account.id, articles, {
-      syncRemoteFlags: true,
-    });
-
-    return {
-      syncedFeeds: feedMap.size,
-      failedFeeds: 0,
-      addedOrUpdatedArticles: articles.length,
-      errors: [],
-    };
+    return syncAllApi(account, creds);
   },
 
   async syncFeed(
@@ -272,8 +421,13 @@ export const inoreaderProvider: FeedSourceProvider = {
     feed: RssFeed,
     credentials: SourceCredentials | null,
   ): Promise<number> {
+    const creds = requireAuthCredentials(credentials);
+    if (resolveInoreaderAuthMode(creds) === 'cookie') {
+      return localProvider.syncFeed(account, feed, null);
+    }
+
     const baseUrl = getBaseUrl(account);
-    const headers = buildHeaders(credentials);
+    const headers = buildApiHeaders(creds);
     const now = Date.now();
     const streamId = feed.remoteId || `feed/${feed.url}`;
     const res = await axios.get<InoreaderStreamResponse>(
@@ -299,6 +453,12 @@ export const inoreaderProvider: FeedSourceProvider = {
     options: SubscribeOptions,
     credentials: SourceCredentials | null,
   ): Promise<RssFeed> {
+    const creds = requireAuthCredentials(credentials);
+    if (resolveInoreaderAuthMode(creds) === 'cookie') {
+      // P0：仅本地订阅；下次 OPML 同步会与网页端对账。
+      return localProvider.subscribe(account, options, null);
+    }
+
     const normalizedUrl = normalizeFeedUrl(options.url);
     if (!normalizedUrl) {
       throw new Error('请输入有效的订阅链接');
@@ -320,7 +480,7 @@ export const inoreaderProvider: FeedSourceProvider = {
       {
         timeout: REQUEST_TIMEOUT_MS,
         headers: {
-          ...buildHeaders(credentials),
+          ...buildApiHeaders(creds),
           'Content-Type': 'application/x-www-form-urlencoded',
         },
       },
@@ -346,6 +506,12 @@ export const inoreaderProvider: FeedSourceProvider = {
     feed: RssFeed,
     credentials: SourceCredentials | null,
   ): Promise<void> {
+    const creds = requireAuthCredentials(credentials);
+    if (resolveInoreaderAuthMode(creds) === 'cookie') {
+      await localProvider.unsubscribe(account, feed, null);
+      return;
+    }
+
     const baseUrl = getBaseUrl(account);
     const remoteId = feed.remoteId || `feed/${feed.url}`;
     const body = new URLSearchParams({
@@ -358,7 +524,7 @@ export const inoreaderProvider: FeedSourceProvider = {
       {
         timeout: REQUEST_TIMEOUT_MS,
         headers: {
-          ...buildHeaders(credentials),
+          ...buildApiHeaders(creds),
           'Content-Type': 'application/x-www-form-urlencoded',
         },
       },
@@ -373,21 +539,35 @@ export const inoreaderProvider: FeedSourceProvider = {
     isRead: boolean,
     credentials: SourceCredentials | null,
   ): Promise<void> {
-    const validRemoteIds = remoteIds.filter(Boolean);
-    if (validRemoteIds.length > 0 && credentials?.accessToken?.trim()) {
+    const mode = resolveInoreaderAuthMode(credentials);
+    if (mode === 'cookie' && isRead) {
+      const cookieHeader = requireCookieHeader(credentials);
       const baseUrl = getBaseUrl(account);
-      const body = new URLSearchParams();
-      body.set(isRead ? 'a' : 'r', 'user/-/state/com.google/read');
-      for (const remoteId of validRemoteIds) {
-        body.append('i', remoteId);
+      for (const remoteId of remoteIds) {
+        if (!isInoreaderArticleAid(remoteId)) continue;
+        try {
+          await markInoreaderArticleRead(baseUrl, cookieHeader, remoteId);
+        } catch {
+          // 本地状态仍更新；远端失败不阻断阅读体验。
+        }
       }
-      await axios.post(`${baseUrl}/reader/api/0/edit-tag`, body.toString(), {
-        timeout: REQUEST_TIMEOUT_MS,
-        headers: {
-          ...buildHeaders(credentials),
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-      });
+    } else if (mode === 'api') {
+      const validRemoteIds = remoteIds.filter(Boolean);
+      if (validRemoteIds.length > 0 && credentials?.accessToken?.trim()) {
+        const baseUrl = getBaseUrl(account);
+        const body = new URLSearchParams();
+        body.set(isRead ? 'a' : 'r', 'user/-/state/com.google/read');
+        for (const remoteId of validRemoteIds) {
+          body.append('i', remoteId);
+        }
+        await axios.post(`${baseUrl}/reader/api/0/edit-tag`, body.toString(), {
+          timeout: REQUEST_TIMEOUT_MS,
+          headers: {
+            ...buildApiHeaders(credentials),
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+        });
+      }
     }
     await rssRepository.setArticlesRead(account.id, articleIds, isRead);
   },
@@ -399,7 +579,20 @@ export const inoreaderProvider: FeedSourceProvider = {
     isStarred: boolean,
     credentials: SourceCredentials | null,
   ): Promise<void> {
-    if (remoteId && credentials?.accessToken?.trim()) {
+    const mode = resolveInoreaderAuthMode(credentials);
+    if (mode === 'cookie' && isInoreaderArticleAid(remoteId)) {
+      const cookieHeader = requireCookieHeader(credentials);
+      try {
+        await setInoreaderArticleStarred(
+          getBaseUrl(account),
+          cookieHeader,
+          remoteId as string,
+          isStarred,
+        );
+      } catch {
+        // 本地星标仍更新。
+      }
+    } else if (mode === 'api' && remoteId && credentials?.accessToken?.trim()) {
       const baseUrl = getBaseUrl(account);
       const body = new URLSearchParams({
         [isStarred ? 'a' : 'r']: 'user/-/state/com.google/starred',
@@ -408,7 +601,7 @@ export const inoreaderProvider: FeedSourceProvider = {
       await axios.post(`${baseUrl}/reader/api/0/edit-tag`, body.toString(), {
         timeout: REQUEST_TIMEOUT_MS,
         headers: {
-          ...buildHeaders(credentials),
+          ...buildApiHeaders(credentials),
           'Content-Type': 'application/x-www-form-urlencoded',
         },
       });
