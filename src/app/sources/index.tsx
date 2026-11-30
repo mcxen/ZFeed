@@ -7,6 +7,7 @@ import { BouncyButton } from '@/components/BouncyButton';
 import { Section } from '@/components/SettingItem';
 import { Text, useThemeColor } from '@/components/Themed';
 import { useColorScheme } from '@/components/useColorScheme';
+import { clearInoreaderWebCookies } from '@/rss/providers/inoreaderSession';
 import {
   getSourceProvider,
   PLANNED_SOURCE_ROADMAP,
@@ -119,6 +120,11 @@ export default function SourcesScreen() {
             void (async () => {
               await rssRepository.clearAccountData(account.id);
               await deleteSourceCredentials(account.id);
+              if (account.type === 'inoreader') {
+                await clearInoreaderWebCookies(account.baseUrl).catch(
+                  () => undefined,
+                );
+              }
               removeAccount(account.id);
               showToast('已移除数据源');
             })();
@@ -142,8 +148,8 @@ export default function SourcesScreen() {
         <RNView style={[styles.banner, { backgroundColor: cardColor }]}>
           <Text style={styles.bannerTitle}>本地优先 · 多源无缝切换</Text>
           <Text type="secondary" style={styles.bannerBody}>
-            默认启用本地离线 RSS 引擎（SQLite 持久化）；也可添加 Feedly 或
-            Inoreader 凭证，随时一键切换与同步未读状态。
+            默认启用本地离线 RSS 引擎（SQLite 持久化）；也可添加 Feedly，或用
+            Inoreader 网页登录（Free）/ Token（Pro），随时切换与同步。
           </Text>
         </RNView>
 

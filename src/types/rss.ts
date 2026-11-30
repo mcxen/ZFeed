@@ -23,6 +23,11 @@ export interface SourceCredentials {
   appId?: string;
   appKey?: string;
   expiresAt?: number;
+  /**
+   * Inoreader Free / 网页登录模式：完整 Cookie 请求头，例如 `al=…; ssid=…`。
+   * 仅存 SecureStore，不得写入 Zustand 元数据、日志或遥测。
+   */
+  cookieHeader?: string;
 }
 
 export interface RssFeed {
