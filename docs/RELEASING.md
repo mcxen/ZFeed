@@ -7,13 +7,9 @@
 1. 同步修改 `package.json` 和 `app.json` 中的版本号。
 2. 将准备发布的提交推送到 `main`。只有 `build_mode=release` 时才要求从 `main` 运行。
 3. 版本号写在 `package.json` / `app.json`。若同名 Release 已存在，工作流会 `--clobber` 更新附件。
-4. ZFeed 默认 **无遥测打包**：工作流会写入 `EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=false` 并跳过 Sentry 上传，**不再强制** Firebase / Sentry Secret。
+4. ZFeed 默认 **无遥测、无 EAS Token 打包**：Android 使用 `expo prebuild` + Gradle，iOS 使用 prebuild + xcodebuild；工作流不依赖 `EXPO_TOKEN` / Firebase / Sentry Secret。
 
-   仍建议配置：
-
-   - `EXPO_TOKEN`：Android 本地 EAS Build 使用的 Expo Access Token（Android job 需要）。
-
-   若以后重新打开远程遥测，再按 [`docs/TELEMETRY.md`](./TELEMETRY.md) 配置 Firebase / Sentry 相关 Secret，并设置 `EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=true`。
+   若以后重新打开远程遥测，再按 [`docs/TELEMETRY.md`](./TELEMETRY.md) 配置相关 Secret，并设置 `EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=true`。
 
 ## 触发工作流
 

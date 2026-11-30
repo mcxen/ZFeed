@@ -30,8 +30,6 @@ concurrency:
 
 env:
   NODE_VERSION: 24.x
-  EAS_CLI_VERSION: 25.3.0
-  EAS_PROFILE: preview
   EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED: "false"
   EXPO_PUBLIC_FIREBASE_ANALYTICS_ENABLED: "false"
   SENTRY_DISABLE_AUTO_UPLOAD: "true"
@@ -173,8 +171,6 @@ jobs:
       needs.setup.outputs.authorized == 'true' &&
       (needs.setup.outputs.platform == 'android' || needs.setup.outputs.platform == 'both')
     runs-on: ubuntu-latest
-    env:
-      EAS_LOCAL_BUILD_SKIP_CLEANUP: 1
 
     steps:
       - name: Checkout PR head
@@ -188,40 +184,35 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      - name: Setup EAS
-        uses: expo/expo-github-action@v8
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
         with:
-          eas-version: ${{ env.EAS_CLI_VERSION }}
-          token: ${{ secrets.EXPO_TOKEN }}
-          packager: npm
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Prepare Android artifact
+      - name: Expo prebuild Android
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build release APKs
         id: android-artifact
         run: |
-          echo "archive=${RUNNER_TEMP}/android-apks.tar.gz" >> "$GITHUB_OUTPUT"
-          echo "directory=${RUNNER_TEMP}/android-apks" >> "$GITHUB_OUTPUT"
-
-      - name: Build APKs
-        run: |
           unset SENTRY_RELEASE SENTRY_DIST
-          eas build --platform android --profile "$EAS_PROFILE" --local --non-interactive --output="${{ steps.android-artifact.outputs.archive }}"
+          cd android
+          chmod +x gradlew
+          ./gradlew app:assembleRelease -x lint -x test --build-cache
 
-      - name: Extract, verify and name APKs
-        env:
-          ANDROID_ARCHIVE: ${{ steps.android-artifact.outputs.archive }}
-          ANDROID_OUTPUT_DIR: ${{ steps.android-artifact.outputs.directory }}
-        run: |
-          APP_VERSION=$(node -p "require('./package.json').version")
-          EXTRACT_DIR="${RUNNER_TEMP}/android-apks-raw"
-          mkdir -p "$EXTRACT_DIR" "$ANDROID_OUTPUT_DIR"
-          tar -xzf "$ANDROID_ARCHIVE" -C "$EXTRACT_DIR"
-
-          mapfile -t RAW_APKS < <(find "$EXTRACT_DIR" -type f -name "*.apk" | sort)
+          APP_VERSION=$(node -p "require('../package.json').version")
+          OUT_DIR="${RUNNER_TEMP}/android-apks"
+          mkdir -p "$OUT_DIR"
+          mapfile -t RAW_APKS < <(find app/build/outputs/apk/release -type f -name "*.apk" | sort)
           if [ "${#RAW_APKS[@]}" -lt 1 ]; then
-            echo "No APKs found in EAS archive"
+            echo "No APKs found under app/build/outputs/apk/release"
             exit 1
           fi
 
@@ -246,15 +237,15 @@ jobs:
                 ;;
             esac
 
-            cp "$APK_PATH" "$ANDROID_OUTPUT_DIR/zfeed-pr${{ needs.setup.outputs.pr_number }}-v${APP_VERSION}-${ASSET_ARCH}.apk"
+            cp "$APK_PATH" "$OUT_DIR/zfeed-pr${{ needs.setup.outputs.pr_number }}-v${APP_VERSION}-${ASSET_ARCH}.apk"
           done
 
-          mapfile -t NAMED_APKS < <(find "$ANDROID_OUTPUT_DIR" -maxdepth 1 -type f -name "*.apk" | sort)
+          echo "directory=${OUT_DIR}" >> "$GITHUB_OUTPUT"
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4
         with:
-          name: android-apks-pr-${{ needs.setup.outputs.pr_number }}
+          name: android-apks-pr${{ needs.setup.outputs.pr_number }}
           path: ${{ steps.android-artifact.outputs.directory }}/*.apk
           if-no-files-found: error
           retention-days: 7
