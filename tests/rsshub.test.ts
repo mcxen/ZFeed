@@ -1,9 +1,12 @@
 import {
+  feedsForCategories,
+  searchCuratedFeeds,
+} from '../src/rss/defaultFeeds';
+import {
   buildRsshubFeedUrl,
   normalizeRsshubInstance,
   resolveUserFeedInput,
 } from '../src/rss/rsshub';
-import { feedsForCategories, searchCuratedFeeds } from '../src/rss/defaultFeeds';
 
 describe('rsshub helpers', () => {
   test('builds route urls against instance', () => {
