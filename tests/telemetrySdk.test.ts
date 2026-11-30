@@ -174,9 +174,7 @@ test('the actual SDK honors consent and retains sanitized diagnostics through ca
     });
   });
   process.env.EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED = 'true';
-  const telemetry: typeof import('../src/utils/telemetry') = require(
-    '../src/utils/telemetry',
-  );
+  const telemetry: typeof import('../src/utils/telemetry') = require('../src/utils/telemetry');
   jest.mocked(recordDiagnosticEvent).mockClear();
   try {
     // Identical before/after sanitization deliberately exercises the SDK's
