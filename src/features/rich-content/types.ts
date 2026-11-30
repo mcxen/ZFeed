@@ -1,0 +1,76 @@
+import type { ReactNode } from 'react';
+import type { ZhihuContentSegment, ZhihuSegmentInfo } from '@/types/zhihu';
+import type { ZhihuDocument } from './document';
+import type { RichContentVariant } from './imagePolicy';
+
+/** 单个正文的对象类型；查询 key 使用 queryPolicy 中的复数类型。 */
+export type RichContentObjectType = 'answer' | 'article' | 'pin' | 'question';
+
+/** 用户可选择的正文后端；单个正文可通过 renderer 显式覆盖设置。 */
+export type RichContentRenderer = 'webview' | 'native-v2';
+
+/** Observable native layout waits; parsing/compilation run synchronously. */
+export type RichContentLoadingPhase =
+  | 'container-layout'
+  | 'text-layout'
+  | 'content-layout';
+
+/** Layout-only experiments; source text and persistent settings stay intact. */
+export interface RichContentTypographyOptions {
+  justify?: boolean;
+  integerMeasure?: boolean;
+  autoSpacing?: boolean;
+  trimPunctuation?: boolean;
+  lineBreak?: 'auto' | 'strict';
+}
+
+export interface ZhihuContentProps {
+  /** 回答、文章和问题等接口返回的 HTML，尚未规范化为 ZhihuDocument。 */
+  content?: string;
+  /** 想法接口返回的分段结构，与收藏、Feed 共用领域类型。 */
+  contentArray?: readonly ZhihuContentSegment[];
+  /** 已规范化的正文；与 HTML 共用后端选择、排版及交互。 */
+  document?: ZhihuDocument;
+  segmentInfos?: readonly ZhihuSegmentInfo[];
+  /** 卡片值可能是 JSON 字符串或对象，必须在使用时验证字段。 */
+  linkCardInfo?: Readonly<Record<string, unknown>>;
+  objectId: string;
+  type: RichContentObjectType;
+  onRefresh?: () => void;
+  renderer?: RichContentRenderer;
+  /** Keep a preview visible or describe the current native layout wait. */
+  renderPlaceholder?: (phase: RichContentLoadingPhase) => ReactNode;
+  /** Allow long detail bodies to reveal a measured prefix before the full layout. */
+  progressive?: boolean;
+  /** Unfocused neighboring answers can prepare their first batch and defer the rest. */
+  pauseProgressiveTail?: boolean;
+  /** Read immediately before each tail batch. Hosts stop expanding after the first reader interaction. */
+  canExpandProgressiveTail?: () => boolean;
+  /** The first batch is visible and usable. */
+  onFirstContentLayout?: () => void;
+  /** All blocks of the current body have completed initial layout. */
+  onLayoutReady?: () => void;
+  /** Exact inner width already known by the host; native layout still verifies it. */
+  initialContentWidth?: number;
+  /** Per-surface overrides used by the development comparison page. */
+  fontSizeScale?: number;
+  lineHeightScale?: number;
+  typographyOptions?: RichContentTypographyOptions;
+  /** 优先使用原生文字排版；缺少模块时仍回退 WebView。 */
+  useNative?: boolean;
+  selectable?: boolean;
+  /** 正文让出双击选词，供宿主双击动作使用；仍可长按选字。 */
+  suppressDoubleTapSelection?: boolean;
+  variant?: RichContentVariant;
+}
+
+export interface LinkCardProps {
+  url: string;
+  title?: string;
+  image?: string;
+  /** 知乎原始卡片元数据，不能直接视为规范化后的展示结构。 */
+  cardInfo?: unknown;
+  onPress: (url: string) => void;
+  surfaceColor: string;
+  colorScheme: 'light' | 'dark';
+}

@@ -1,0 +1,131 @@
+{
+  "expo": {
+    "name": "知新",
+    "slug": "ZFeed",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./src/assets/images/icon.png",
+    "scheme": "zfeed",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "scheme": "feed",
+      "icon": "./src/assets/images/app-icons/default.png",
+      "supportsTablet": true,
+      "bundleIdentifier": "com.mcxen.ZFeed",
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "zh-Hans",
+        "CFBundleLocalizations": ["zh-Hans"],
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "versionCode": 100,
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./src/assets/images/android-icon-foreground.png",
+        "backgroundImage": "./src/assets/images/android-icon-background.png",
+        "monochromeImage": "./src/assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": true,
+      "package": "com.mcxen.zfeed",
+      "permissions": ["REQUEST_INSTALL_PACKAGES"],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "data": [
+            {
+              "scheme": "feed"
+            },
+            {
+              "scheme": "zfeed"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./src/assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./src/assets/images/android-icon-monochrome.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff",
+          "dark": {
+            "backgroundColor": "#121212",
+            "image": "./src/assets/images/android-icon-monochrome.png"
+          }
+        }
+      ],
+      "./plugins/withAppIcons",
+      "./plugins/withAndroidAbiSplits",
+      "./plugins/withAndroidBuildMemory",
+      "./plugins/withIosFirebaseCocoaPods",
+      "expo-secure-store",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "enableMinifyInReleaseBuilds": true,
+            "useLegacyPackaging": true
+          },
+          "ios": {
+            "deploymentTarget": "16.4",
+            "useFrameworks": "static",
+            "forceStaticLinking": ["RNFBApp", "RNFBAnalytics"]
+          }
+        }
+      ],
+      "expo-web-browser",
+      "expo-video",
+      "expo-sharing",
+      "expo-file-system",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "允许知新访问你的照片，以便保存文章配图。"
+        }
+      ],
+      "@sentry/react-native",
+      [
+        "@react-native-firebase/app",
+        {
+          "ios": {
+            "disableSPM": true
+          }
+        }
+      ],
+      [
+        "@react-native-firebase/analytics",
+        {
+          "ios": {
+            "withoutAdIdSupport": true
+          }
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {},
+      "releaseNotes": {
+        "v0.1.0": [
+          "知新 (ZFeed) 首个版本发布：基于 zhihu-minus-minus 架构打造的多源 RSS 阅读器。",
+          "多数据源支持：默认开启本地 RSS 离线订阅与阅读（SQLite 持久化），并预置 Feedly 与 Inoreader API 数据源适配器与配置入口。",
+          "完整保留阅读体验：原生 tiqian-super-mini 富文本排版与 WebView 备选、自定义主题色与阅读背景、自适应双栏布局、RE2 本地内容过滤、OPML 导入导出与多格式文章导出（Markdown / HTML / PDF / 长图）。"
+        ]
+      },
+      "status": "🚀 v0.1.0 - 知新 ZFeed 首个版本",
+      "lastUpdated": "2026-11-30"
+    }
+  }
+}

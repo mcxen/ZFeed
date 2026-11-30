@@ -1,0 +1,112 @@
+export type SourceProviderType = 'local' | 'feedly' | 'inoreader';
+
+export type SourceAuthStatus = 'ready' | 'needs_auth' | 'error';
+
+export interface SourceAccount {
+  id: string;
+  type: SourceProviderType;
+  name: string;
+  subtitle?: string;
+  baseUrl?: string;
+  userName?: string;
+  userEmail?: string;
+  avatarUrl?: string;
+  authStatus: SourceAuthStatus;
+  lastSyncedAt?: number;
+  lastError?: string | null;
+  createdAt: number;
+}
+
+export interface SourceCredentials {
+  accessToken?: string;
+  refreshToken?: string;
+  appId?: string;
+  appKey?: string;
+  expiresAt?: number;
+}
+
+export interface RssFeed {
+  accountId: string;
+  id: string;
+  url: string;
+  remoteId?: string;
+  siteUrl?: string;
+  title: string;
+  description?: string;
+  iconUrl?: string;
+  folderName?: string;
+  etag?: string;
+  lastModified?: string;
+  lastFetchedAt?: number;
+  lastError?: string | null;
+  createdAt: number;
+  unreadCount?: number;
+  articleCount?: number;
+}
+
+export interface RssArticle {
+  accountId: string;
+  id: string;
+  remoteId?: string;
+  feedId: string;
+  feedTitle: string;
+  feedIconUrl?: string;
+  folderName?: string;
+  guid: string;
+  title: string;
+  link: string;
+  author?: string;
+  summary: string;
+  contentHtml: string;
+  coverImage?: string;
+  publishedAt: number;
+  fetchedAt: number;
+  isRead: boolean;
+  isStarred: boolean;
+  readAt?: number;
+  categories: string[];
+}
+
+export interface RssFolderSummary {
+  name: string;
+  feedCount: number;
+  unreadCount: number;
+  feeds: RssFeed[];
+}
+
+export interface ParsedFeedItem {
+  guid: string;
+  title: string;
+  link: string;
+  author?: string;
+  summary: string;
+  contentHtml: string;
+  coverImage?: string;
+  publishedAt: number;
+  categories: string[];
+}
+
+export interface ParsedFeedDocument {
+  format: 'rss' | 'atom' | 'rdf' | 'jsonfeed';
+  title: string;
+  siteUrl?: string;
+  description?: string;
+  iconUrl?: string;
+  items: ParsedFeedItem[];
+}
+
+export interface OpmlOutlineEntry {
+  url: string;
+  siteUrl?: string;
+  title: string;
+  folderName?: string;
+}
+
+export type ArticleListFilter = 'all' | 'unread' | 'today' | 'starred';
+
+export interface RssAccountStats {
+  feedCount: number;
+  unreadCount: number;
+  starredCount: number;
+  articleCount: number;
+}

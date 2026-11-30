@@ -1,0 +1,668 @@
+{
+  "version": 2,
+  "cases": [
+    {
+      "id": "url-only-footnotes-001",
+      "file": "./cases/url-only-footnotes-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-11-20",
+      "traits": ["capture-derived", "footnote-metadata", "url-only"],
+      "expected": { "paragraphs": 6 },
+      "expectedMetadata": { "type": "answer" }
+    },
+    {
+      "id": "ios-dense-inline-formulas-001",
+      "file": "./cases/ios-dense-inline-formulas-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-11-04",
+      "traits": [
+        "capture-derived",
+        "inline-formula",
+        "nested-scripts",
+        "radical",
+        "ios"
+      ],
+      "expected": {
+        "paragraphs": 7,
+        "activeImages": 19,
+        "formulaImages": 18
+      },
+      "expectedMetadata": {
+        "type": "answer",
+        "id": "sanitized-ios-dense-inline-formulas"
+      }
+    },
+    {
+      "id": "video-playback-001",
+      "file": "./cases/video-playback-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-10-05",
+      "traits": [
+        "synthetic",
+        "video-box",
+        "lens-id",
+        "video-source",
+        "unsafe-url"
+      ],
+      "expected": {
+        "paragraphs": 1,
+        "activeImages": 1,
+        "videoBoxes": 3,
+        "linkCards": 0
+      },
+      "expectedMetadata": { "type": "answer", "id": "synthetic-video-playback" }
+    },
+    {
+      "id": "daily-author-avatar-001",
+      "file": "./cases/daily-author-avatar-001.json",
+      "contentPath": "body",
+      "sourceType": "daily",
+      "collectedAt": "2026-09-21",
+      "traits": [
+        "daily",
+        "author-meta",
+        "avatar",
+        "image",
+        "figcaption",
+        "json-envelope"
+      ],
+      "expected": {
+        "paragraphs": 1,
+        "headings": 1,
+        "figures": 1,
+        "figcaptions": 1,
+        "totalImages": 2,
+        "activeImages": 2,
+        "avatarImages": 1,
+        "formulaImages": 0,
+        "noscripts": 0,
+        "videoBoxes": 0,
+        "linkCards": 0
+      },
+      "expectedMetadata": {
+        "type": 0,
+        "id": 1,
+        "js.length": 0,
+        "css.length": 0
+      }
+    },
+    {
+      "id": "long-image-heavy-001",
+      "file": "./cases/pig.json",
+      "contentPath": "target.content",
+      "sourceType": "question_feed_card",
+      "collectedAt": "2026-09-07",
+      "traits": [
+        "feed-card",
+        "answer-target",
+        "long-form",
+        "image",
+        "figcaption",
+        "segment-interaction",
+        "json-envelope",
+        "metadata"
+      ],
+      "expected": {
+        "paragraphs": 269,
+        "headings": 0,
+        "figures": 16,
+        "figcaptions": 16,
+        "totalImages": 32,
+        "activeImages": 16,
+        "formulaImages": 0,
+        "noscripts": 16,
+        "videoBoxes": 0,
+        "linkCards": 0,
+        "segmentInfos": 35
+      },
+      "expectedMetadata": {
+        "type": "question_feed_card",
+        "target_type": "answer",
+        "target.type": "answer",
+        "target.content_need_truncated": false,
+        "target.allow_segment_interaction": 1,
+        "target.segment_infos.length": 35,
+        "target.question.title": "为什么猪没在进化中灭绝？",
+        "target.endorsements.length": 2,
+        "target.reward_info.is_rewardable": true,
+        "target.relationship.voting": 1,
+        "target.reaction.relation.liked": false,
+        "target.can_comment.status": true
+      }
+    },
+    {
+      "id": "article-formula-heavy-001",
+      "file": "./cases/article-formula-heavy.json",
+      "contentPath": "content",
+      "sourceType": "article",
+      "collectedAt": "2026-09-04",
+      "traits": [
+        "article",
+        "formula",
+        "image",
+        "list",
+        "json-envelope",
+        "metadata"
+      ],
+      "expected": {
+        "paragraphs": 70,
+        "headings": 0,
+        "figures": 1,
+        "figcaptions": 0,
+        "lists": 9,
+        "totalImages": 346,
+        "activeImages": 346,
+        "formulaImages": 345,
+        "noscripts": 0,
+        "videoBoxes": 0,
+        "linkCards": 0
+      },
+      "expectedMetadata": {
+        "type": "article",
+        "article_type": "normal",
+        "content_need_truncated": true,
+        "settings.table_of_contents.enabled": false,
+        "has_column": true,
+        "can_comment.status": true
+      }
+    },
+    {
+      "id": "question-feed-card-heavy-001",
+      "file": "./cases/question-feed-card-heavy.json",
+      "contentPath": "target.content",
+      "sourceType": "question_feed_card",
+      "collectedAt": "2026-09-04",
+      "traits": [
+        "feed-card",
+        "answer-target",
+        "long-form",
+        "heading",
+        "image",
+        "link-card",
+        "segment-interaction",
+        "json-envelope",
+        "metadata"
+      ],
+      "expected": {
+        "paragraphs": 400,
+        "headings": 30,
+        "figures": 130,
+        "figcaptions": 19,
+        "lists": 0,
+        "totalImages": 260,
+        "activeImages": 130,
+        "formulaImages": 0,
+        "noscripts": 130,
+        "videoBoxes": 0,
+        "linkCards": 1,
+        "segmentInfos": 18
+      },
+      "expectedMetadata": {
+        "type": "question_feed_card",
+        "target_type": "answer",
+        "target.type": "answer",
+        "target.content_need_truncated": false,
+        "target.segment_infos.length": 18,
+        "target.hot_comment.length": 1,
+        "target.thumbnail_info.count": 3,
+        "target.relationship.voting": 0,
+        "target.can_comment.status": true
+      }
+    },
+    {
+      "id": "question-feed-card-formula-table-001",
+      "file": "./cases/question-feed-card-formula-table-001.json",
+      "contentPath": "target.content",
+      "sourceType": "question_feed_card",
+      "collectedAt": "2026-09-14",
+      "traits": [
+        "feed-card",
+        "answer-target",
+        "long-form",
+        "formula",
+        "heading",
+        "image",
+        "gif",
+        "list",
+        "table",
+        "reference",
+        "segment-interaction",
+        "json-envelope",
+        "metadata"
+      ],
+      "expected": {
+        "paragraphs": 85,
+        "headings": 7,
+        "figures": 14,
+        "figcaptions": 7,
+        "lists": 11,
+        "totalImages": 106,
+        "activeImages": 92,
+        "formulaImages": 78,
+        "noscripts": 14,
+        "videoBoxes": 0,
+        "linkCards": 0,
+        "memberMentions": 0,
+        "topicTags": 0,
+        "segmentInfos": 1
+      },
+      "expectedMetadata": {
+        "type": "question_feed_card",
+        "target_type": "answer",
+        "target.type": "answer",
+        "target.answer_type": "normal",
+        "target.content_need_truncated": false,
+        "target.allow_segment_interaction": 1,
+        "target.segment_infos.length": 1,
+        "target.settings.table_of_contents.enabled": true,
+        "target.endorsements.length": 1,
+        "target.thumbnail_info.count": 3,
+        "target.relationship.voting": 0,
+        "target.reward_info.is_rewardable": true,
+        "target.can_comment.status": true
+      }
+    },
+    {
+      "id": "pin-link-card-001",
+      "file": "./cases/pin-link-card-001.json",
+      "contentPath": "content_html",
+      "sourceType": "pin",
+      "collectedAt": "2026-09-04",
+      "traits": [
+        "pin",
+        "link-card",
+        "question-card",
+        "json-envelope",
+        "metadata"
+      ],
+      "expected": {
+        "paragraphs": 2,
+        "headings": 0,
+        "figures": 0,
+        "lists": 0,
+        "totalImages": 0,
+        "activeImages": 0,
+        "formulaImages": 0,
+        "noscripts": 0,
+        "videoBoxes": 0,
+        "linkCards": 0
+      },
+      "expectedMetadata": {
+        "type": "pin",
+        "state": "normal",
+        "content.length": 2,
+        "content.0.type": "text",
+        "content.0.fold_type": "raw",
+        "content.1.type": "link_card",
+        "content.1.data_content_type": "question",
+        "content.1.data_content_id": "618885757",
+        "content.1.data_draft_title": "禁止早恋的副作用是什么？",
+        "content.1.url": "https://www.zhihu.com/question/618885757",
+        "virtuals.is_liked": false,
+        "virtuals.is_favorited": false,
+        "comment_permission": "all"
+      }
+    },
+    {
+      "id": "pin-member-mention-muted-001",
+      "file": "./cases/pin-member-mention-muted.json",
+      "contentPath": "content_html",
+      "sourceType": "pin",
+      "collectedAt": "2026-09-04",
+      "traits": [
+        "pin",
+        "member-mention",
+        "image",
+        "muted",
+        "json-envelope",
+        "metadata"
+      ],
+      "expected": {
+        "paragraphs": 6,
+        "headings": 0,
+        "figures": 0,
+        "figcaptions": 0,
+        "lists": 0,
+        "totalImages": 2,
+        "activeImages": 2,
+        "formulaImages": 0,
+        "noscripts": 0,
+        "videoBoxes": 0,
+        "linkCards": 0,
+        "memberMentions": 1,
+        "topicTags": 0
+      },
+      "expectedMetadata": {
+        "type": "pin",
+        "state": "muted",
+        "is_deleted": false,
+        "content.length": 3,
+        "content.0.type": "text",
+        "content.0.text_link_type": "internal",
+        "content.1.type": "image",
+        "content.2.type": "image",
+        "virtuals.is_liked": false,
+        "virtuals.is_favorited": false
+      }
+    },
+    {
+      "id": "pin-topic-tag-001",
+      "file": "./cases/pin-topic-tag-001.json",
+      "contentPath": "content_html",
+      "sourceType": "pin",
+      "collectedAt": "2026-09-04",
+      "traits": ["pin", "topic-tag", "image", "json-envelope", "metadata"],
+      "expected": {
+        "paragraphs": 3,
+        "headings": 0,
+        "figures": 0,
+        "figcaptions": 0,
+        "lists": 0,
+        "totalImages": 1,
+        "activeImages": 1,
+        "formulaImages": 0,
+        "noscripts": 0,
+        "videoBoxes": 0,
+        "linkCards": 0,
+        "memberMentions": 0,
+        "topicTags": 1
+      },
+      "expectedMetadata": {
+        "type": "pin",
+        "state": "normal",
+        "is_deleted": false,
+        "content.length": 2,
+        "content.0.type": "text",
+        "content.0.text_link_type": "internal",
+        "content.1.type": "image",
+        "topics.length": 1,
+        "virtuals.is_liked": false,
+        "virtuals.is_favorited": false
+      }
+    },
+    {
+      "id": "webview-untrusted-content-001",
+      "file": "./cases/webview-untrusted-content-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-10-01",
+      "traits": [
+        "synthetic",
+        "untrusted-html",
+        "webview",
+        "script-delimiter",
+        "footnote-metadata"
+      ],
+      "expected": {
+        "paragraphs": 2,
+        "totalImages": 1,
+        "activeImages": 1,
+        "formulaImages": 0,
+        "linkCards": 0
+      },
+      "expectedMetadata": {
+        "type": "answer",
+        "id": "synthetic-webview-safety"
+      }
+    },
+    {
+      "id": "dense-metric-spans-001",
+      "file": "./cases/dense-metric-spans-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-10-01",
+      "traits": [
+        "synthetic",
+        "dense-spans",
+        "overlapping-metric-styles",
+        "performance"
+      ],
+      "expected": {
+        "paragraphs": 16,
+        "totalImages": 0,
+        "activeImages": 0,
+        "formulaImages": 0
+      },
+      "expectedMetadata": {
+        "type": "answer",
+        "id": "synthetic-dense-spans"
+      }
+    },
+    {
+      "id": "offline-formula-001",
+      "file": "./cases/offline-formula-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-10-01",
+      "traits": ["synthetic", "offline-katex", "inline-latex", "display-latex"],
+      "expected": {
+        "paragraphs": 2,
+        "totalImages": 0,
+        "activeImages": 0,
+        "formulaImages": 0
+      },
+      "expectedMetadata": {
+        "type": "answer",
+        "id": "synthetic-offline-formula"
+      }
+    },
+    {
+      "id": "paragraph-list-layout-001",
+      "file": "./cases/paragraph-list-layout-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-10-02",
+      "traits": [
+        "synthetic",
+        "list",
+        "paragraph",
+        "blockquote",
+        "image",
+        "json-envelope"
+      ],
+      "expected": {
+        "paragraphs": 7,
+        "headings": 0,
+        "figures": 0,
+        "figcaptions": 0,
+        "lists": 2,
+        "totalImages": 1,
+        "activeImages": 1,
+        "formulaImages": 0,
+        "noscripts": 0,
+        "videoBoxes": 0,
+        "linkCards": 0
+      },
+      "expectedMetadata": {
+        "type": "answer",
+        "content_need_truncated": false
+      }
+    },
+    {
+      "id": "quote-paragraph-spacing-001",
+      "file": "./cases/quote-paragraph-spacing-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-10-05",
+      "traits": [
+        "synthetic",
+        "blockquote",
+        "paragraph-spacing",
+        "long-text",
+        "trailing-whitespace",
+        "line-break",
+        "json-envelope"
+      ],
+      "expected": {
+        "paragraphs": 6,
+        "headings": 0,
+        "totalImages": 0,
+        "activeImages": 0,
+        "formulaImages": 0,
+        "videoBoxes": 0,
+        "linkCards": 0
+      },
+      "expectedMetadata": {
+        "type": "answer",
+        "id": "synthetic-quote-paragraph-spacing",
+        "content_need_truncated": false
+      }
+    },
+    {
+      "id": "empty-paragraph-spacing-001",
+      "file": "./cases/empty-paragraph-spacing-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-10-26",
+      "traits": [
+        "synthetic",
+        "empty-paragraph",
+        "paragraph-spacing",
+        "consecutive-empty-paragraphs",
+        "whitespace",
+        "line-break",
+        "image",
+        "json-envelope"
+      ],
+      "expected": {
+        "paragraphs": 13,
+        "headings": 0,
+        "figures": 0,
+        "figcaptions": 0,
+        "lists": 0,
+        "totalImages": 1,
+        "activeImages": 1,
+        "formulaImages": 0,
+        "noscripts": 0,
+        "videoBoxes": 0,
+        "linkCards": 0
+      },
+      "expectedMetadata": {
+        "type": "answer",
+        "id": "synthetic-empty-paragraph-spacing",
+        "source": "synthetic",
+        "content_need_truncated": false
+      }
+    },
+    {
+      "id": "next-render-seg-like-001",
+      "file": "./cases/next-render-seg-like-001.json",
+      "contentPath": "data.0.structured_content",
+      "sourceType": "structured_content",
+      "collectedAt": "2026-10-05",
+      "traits": [
+        "capture-derived",
+        "structured-content",
+        "paragraph",
+        "seg-like",
+        "bold",
+        "utf16",
+        "two-level-paging",
+        "json-envelope"
+      ],
+      "expected": {
+        "paragraphs": 2,
+        "structuredSegments": 2,
+        "marks": 1
+      },
+      "expectedMetadata": {
+        "data.length": 5,
+        "data.0.structured_content.segments.length": 2,
+        "data.1.structured_content.segments.length": 11,
+        "data.2.structured_content.segments.length": 8,
+        "data.3.structured_content.segments.length": 10,
+        "data.4.structured_content.segments.length": 8,
+        "paging.is_end": false
+      }
+    },
+    {
+      "file": "./cases/next-render-collection-card-ordered-001.json",
+      "sourceType": "structured_content",
+      "collectedAt": "2026-10-05",
+      "traits": [
+        "capture-derived",
+        "structured-content",
+        "collection-origin",
+        "cross-question",
+        "card",
+        "ordered-list",
+        "json-envelope"
+      ],
+      "id": "next-render-collection-card-001",
+      "contentPath": "data.1.structured_content",
+      "expected": {
+        "paragraphs": 9,
+        "structuredSegments": 10,
+        "linkCards": 1,
+        "marks": 0
+      },
+      "expectedMetadata": {
+        "data.length": 5,
+        "data.0.structured_content.segments.length": 1,
+        "data.1.structured_content.segments.length": 10,
+        "data.2.structured_content.segments.length": 1,
+        "data.3.structured_content.segments.length": 2,
+        "data.4.structured_content.segments.length": 5,
+        "paging.is_end": false
+      }
+    },
+    {
+      "file": "./cases/next-render-collection-card-ordered-001.json",
+      "sourceType": "structured_content",
+      "collectedAt": "2026-10-05",
+      "traits": [
+        "capture-derived",
+        "structured-content",
+        "collection-origin",
+        "cross-question",
+        "card",
+        "ordered-list",
+        "json-envelope"
+      ],
+      "id": "next-render-collection-ordered-001",
+      "contentPath": "data.3.structured_content",
+      "expected": {
+        "paragraphs": 1,
+        "structuredSegments": 2,
+        "lists": 1,
+        "listItems": 6,
+        "marks": 0
+      },
+      "expectedMetadata": {
+        "data.3.structured_content.segments.1.list_node.type": "ordered"
+      }
+    },
+    {
+      "id": "segment-slicing-boundaries-001",
+      "file": "./cases/segment-slicing-boundaries-001.json",
+      "contentPath": "content",
+      "sourceType": "answer",
+      "collectedAt": "2026-10-08",
+      "traits": [
+        "synthetic",
+        "segment",
+        "nested-formats",
+        "utf16",
+        "inline-formula",
+        "inline-image",
+        "line-break"
+      ],
+      "expected": {
+        "paragraphs": 1,
+        "headings": 0,
+        "totalImages": 2,
+        "activeImages": 2,
+        "formulaImages": 1,
+        "segmentInfos": 1
+      },
+      "expectedMetadata": {
+        "type": "answer",
+        "id": "synthetic-segment-slicing-boundaries",
+        "segment_infos.0.marks.length": 3
+      }
+    }
+  ]
+}
