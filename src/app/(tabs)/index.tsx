@@ -29,6 +29,7 @@ import { RssArticleCard } from '@/components/RssArticleCard';
 import { Text, useRuntimeThemeColors } from '@/components/Themed';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useCollapsibleChromeScroll } from '@/hooks/useCollapsibleChromeScroll';
+import { openArticleReader } from '@/rss/openArticle';
 import {
   markFeedOrAllRead,
   syncActiveSource,
@@ -247,11 +248,25 @@ export default function HomeReadingScreen() {
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;
     setRefreshing(true);
+    const syncPromise = syncActiveSource(activeAccountId);
+    // 下拉指示器最多转几秒，避免 Inoreader 多源同步把 UI 卡死。
+    await Promise.race([
+      syncPromise.then(() => undefined).catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 2800)),
+    ]);
+    await loadAllTabs();
+    setRefreshing(false);
+
     try {
-      const result = await syncActiveSource(activeAccountId);
+      const result = await syncPromise;
       await loadAllTabs();
-      if (result.addedOrUpdatedArticles > 0) {
-        showToast(`同步成功：新增 ${result.addedOrUpdatedArticles} 篇文章`);
+      if (result.failedFeeds > 0 && result.addedOrUpdatedArticles === 0) {
+        showToast(
+          result.errors[0]?.message ||
+            `同步完成，但有 ${result.failedFeeds} 个源失败`,
+        );
+      } else if (result.addedOrUpdatedArticles > 0) {
+        showToast(`同步成功：更新 ${result.addedOrUpdatedArticles} 篇文章`);
       } else {
         showToast('已是最新内容');
       }
@@ -259,8 +274,6 @@ export default function HomeReadingScreen() {
       showToast(
         error instanceof Error ? error.message : '同步失败，请稍后重试',
       );
-    } finally {
-      setRefreshing(false);
     }
   }, [activeAccountId, loadAllTabs, refreshing]);
 
@@ -345,7 +358,11 @@ export default function HomeReadingScreen() {
   };
 
   const openArticle = (article: RssArticle) => {
-    router.push(`/article/${encodeURIComponent(article.id)}` as Href);
+    const tab = currentTabs[currentPage] ?? 'all';
+    const queueIds = (filteredDataByTab[tab] ?? [])
+      .filter((item): item is RssArticle => !isCollapsedGroup(item))
+      .map((item) => item.id);
+    openArticleReader(router, article.id, queueIds);
   };
 
   return (

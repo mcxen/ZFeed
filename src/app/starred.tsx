@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { type Href, Stack, useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, View as RNView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,7 +11,6 @@ import { useSourceStore } from '@/store/useSourceStore';
 import type { RssArticle } from '@/types/rss';
 
 export default function StarredArticlesScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const canvasColor = useThemeColor({}, 'background');
   const mutedColor = useThemeColor({}, 'textSecondary');
@@ -70,9 +69,7 @@ export default function StarredArticlesScreen() {
         renderItem={({ item }) => (
           <RssArticleCard
             article={item}
-            onPress={(target) =>
-              router.push(`/article/${encodeURIComponent(target.id)}` as Href)
-            }
+            readingQueueIds={articles.map((article) => article.id)}
             onToggleStar={(target) => void handleToggleStar(target)}
             onToggleRead={(target) => void handleToggleRead(target)}
           />

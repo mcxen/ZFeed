@@ -37,7 +37,35 @@ import type {
 export { DEFAULT_INOREADER_BASE_URL };
 
 const REQUEST_TIMEOUT_MS = 15_000;
-const COOKIE_SYNC_CONCURRENCY = 4;
+/** Cookie 模式拉本地 RSS：提高并发，避免刷新长时间卡住。 */
+const COOKIE_SYNC_CONCURRENCY = 8;
+/** 单源超时；超时计失败并继续，避免一个慢源拖死整次同步。 */
+const COOKIE_FEED_TIMEOUT_MS = 12_000;
+/** 距上次成功拉取不足该时间的源，普通刷新可跳过。 */
+const COOKIE_FEED_FRESH_MS = 15 * 60 * 1000;
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`${label} 超时（${Math.round(ms / 1000)}s）`)),
+      ms,
+    );
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 interface InoreaderUserInfo {
   userId?: string;
@@ -246,47 +274,70 @@ async function syncAllCookie(
     };
   }
 
+  const existingBefore = await rssRepository.listFeeds(account.id);
+  const existingByUrl = new Map(
+    existingBefore.map((feed) => [feed.url, feed] as const),
+  );
   const keepUrls = new Set<string>();
   const feeds: RssFeed[] = [];
   for (const entry of entries) {
     keepUrls.add(entry.url);
+    const previous = existingByUrl.get(entry.url);
     const feed: RssFeed = {
       accountId: account.id,
-      id: buildFeedId(entry.url),
+      id: previous?.id || buildFeedId(entry.url),
       url: entry.url,
-      siteUrl: entry.siteUrl,
-      title: entry.title || entry.url,
-      folderName: entry.folderName,
-      lastFetchedAt: now,
-      lastError: null,
-      createdAt: now,
+      siteUrl: entry.siteUrl || previous?.siteUrl,
+      title: entry.title || previous?.title || entry.url,
+      folderName: entry.folderName || previous?.folderName,
+      // 保留上次正文拉取时间，供增量刷新跳过新鲜源。
+      lastFetchedAt: previous?.lastFetchedAt || 0,
+      lastError: previous?.lastError ?? null,
+      createdAt: previous?.createdAt || now,
     };
     feeds.push(feed);
     await rssRepository.upsertFeed(feed);
   }
 
-  const existing = await rssRepository.listFeeds(account.id);
-  for (const feed of existing) {
+  for (const feed of existingBefore) {
     if (!keepUrls.has(feed.url)) {
       await rssRepository.deleteFeed(account.id, feed.id);
     }
   }
 
+  // 优先刷新更旧的源；刚同步过的可跳过，缩短下拉刷新体感。
+  const pendingFeeds = feeds
+    .slice()
+    .sort(
+      (a, b) =>
+        (a.lastFetchedAt || 0) - (b.lastFetchedAt || 0) ||
+        a.title.localeCompare(b.title),
+    )
+    .filter((feed) => {
+      const last = feed.lastFetchedAt || 0;
+      return now - last >= COOKIE_FEED_FRESH_MS;
+    });
+
+  const skippedFresh = feeds.length - pendingFeeds.length;
   let cursor = 0;
-  let syncedFeeds = 0;
+  let syncedFeeds = skippedFresh;
   let failedFeeds = 0;
   let addedOrUpdatedArticles = 0;
   const errors: Array<{ feedTitle: string; message: string }> = [];
 
   const workers = Array.from(
-    { length: Math.min(COOKIE_SYNC_CONCURRENCY, feeds.length) },
+    { length: Math.min(COOKIE_SYNC_CONCURRENCY, pendingFeeds.length || 1) },
     async () => {
-      while (cursor < feeds.length) {
+      while (cursor < pendingFeeds.length) {
         const index = cursor;
         cursor += 1;
-        const feed = feeds[index];
+        const feed = pendingFeeds[index];
         try {
-          const count = await localProvider.syncFeed(account, feed, null);
+          const count = await withTimeout(
+            localProvider.syncFeed(account, feed, null),
+            COOKIE_FEED_TIMEOUT_MS,
+            feed.title,
+          );
           syncedFeeds += 1;
           addedOrUpdatedArticles += count;
         } catch (error) {
@@ -300,7 +351,9 @@ async function syncAllCookie(
     },
   );
 
-  await Promise.all(workers);
+  if (pendingFeeds.length > 0) {
+    await Promise.all(workers);
+  }
   return { syncedFeeds, failedFeeds, addedOrUpdatedArticles, errors };
 }
 

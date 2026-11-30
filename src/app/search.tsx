@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { type Href, Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, View as RNView, StyleSheet, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +21,6 @@ const SCOPE_LABELS: { value: SearchScope; label: string }[] = [
 ];
 
 export default function SearchScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const canvasColor = useThemeColor({}, 'background');
   const cardColor = useThemeColor({}, 'backgroundSecondary');
@@ -203,9 +202,7 @@ export default function SearchScreen() {
           renderItem={({ item }) => (
             <RssArticleCard
               article={item}
-              onPress={(target) =>
-                router.push(`/article/${encodeURIComponent(target.id)}` as Href)
-              }
+              readingQueueIds={results.map((article) => article.id)}
               onToggleStar={(target) =>
                 void toggleArticleStarState(target).then((nextStar) =>
                   setResults((prev) =>

@@ -1,6 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
-  type Href,
   Stack,
   useFocusEffect,
   useLocalSearchParams,
@@ -193,11 +192,7 @@ export default function FeedDetailScreen() {
               <RssArticleCard
                 article={item}
                 showFeedBadge={false}
-                onPress={(target) =>
-                  router.push(
-                    `/article/${encodeURIComponent(target.id)}` as Href,
-                  )
-                }
+                readingQueueIds={articles.map((article) => article.id)}
                 onToggleStar={(target) =>
                   void toggleArticleStarState(target).then((nextStar) =>
                     setArticles((prev) =>

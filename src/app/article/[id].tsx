@@ -10,6 +10,9 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, View as RNView, StyleSheet } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
+import PagerView, {
+  type PagerViewOnPageSelectedEvent,
+} from 'react-native-pager-view';
 import Animated, {
   runOnJS,
   useAnimatedScrollHandler,
@@ -38,20 +41,23 @@ import { useReadingProgress } from '@/hooks/useReadingProgress';
 import { plainTextToHtml, resolveSafeHttpUrl } from '@/rss/parser';
 import { toggleArticleReadState, toggleArticleStarState } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
+import { useReadingQueueStore } from '@/store/useReadingQueueStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useSourceStore } from '@/store/useSourceStore';
 import type { RssArticle } from '@/types/rss';
 import type { ContentShareData } from '@/utils/contentActions';
 import { formatDateTime } from '@/utils/date';
-import { showToast } from '@/utils/toast';
 
-export default function ArticleDetailScreen() {
+function ArticleReaderPage({
+  articleId,
+  active,
+  focused,
+}: {
+  articleId: string;
+  active: boolean;
+  focused: boolean;
+}) {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string }>();
-  const articleId = decodeURIComponent(
-    Array.isArray(params.id) ? params.id[0] || '' : params.id || '',
-  );
-  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const colors = useRuntimeThemeColors();
   const navHeight = useDetailNavigationHeight();
@@ -78,54 +84,65 @@ export default function ArticleDetailScreen() {
   const contentHeight = useSharedValue(0);
   const edgePull = useSharedValue(0);
   const headerProgress = useSharedValue(0);
+  const markedReadRef = useRef(false);
 
   useEffect(() => {
-    let active = true;
+    let alive = true;
     setLoading(true);
+    markedReadRef.current = false;
     void rssRepository
       .getArticleById(activeAccountId, articleId)
-      .then(async (found) => {
-        if (!active) return;
+      .then((found) => {
+        if (!alive) return;
         setArticle(found);
         setLoading(false);
-        if (found) {
-          if (autoMarkReadOnOpen && !found.isRead) {
-            const nextRead = await toggleArticleReadState(found, true);
-            if (active) setArticle({ ...found, isRead: nextRead });
-          }
-          if (enableBrowseHistory) {
-            await rssRepository.recordArticleRead(
-              activeAccountId,
-              found.id,
-              true,
-            );
-          }
-        }
       })
       .catch(() => {
-        if (active) setLoading(false);
+        if (alive) setLoading(false);
       });
     return () => {
-      active = false;
+      alive = false;
     };
-  }, [activeAccountId, articleId, autoMarkReadOnOpen, enableBrowseHistory]);
+  }, [activeAccountId, articleId]);
+
+  useEffect(() => {
+    if (!active || !article || markedReadRef.current) return;
+    markedReadRef.current = true;
+    void (async () => {
+      if (autoMarkReadOnOpen && !article.isRead) {
+        const nextRead = await toggleArticleReadState(article, true);
+        setArticle((prev) => (prev ? { ...prev, isRead: nextRead } : null));
+      }
+      if (enableBrowseHistory) {
+        await rssRepository.recordArticleRead(
+          activeAccountId,
+          article.id,
+          true,
+        );
+      }
+    })();
+  }, [
+    active,
+    activeAccountId,
+    article,
+    autoMarkReadOnOpen,
+    enableBrowseHistory,
+  ]);
 
   const handleToggleStar = useCallback(async () => {
     if (!article) return;
     const nextStar = await toggleArticleStarState(article);
     setArticle((prev) => (prev ? { ...prev, isStarred: nextStar } : null));
-    showToast(nextStar ? '已星标收藏' : '已取消星标');
   }, [article]);
 
   const handleToggleRead = useCallback(async () => {
     if (!article) return;
     const nextRead = await toggleArticleReadState(article);
     setArticle((prev) => (prev ? { ...prev, isRead: nextRead } : null));
-    showToast(nextRead ? '已标为已读' : '已标为未读');
   }, [article]);
 
   const { doubleTapGesture, isDoubleTapEnabled } = useDoubleTapAction({
-    enabled: Boolean(article),
+    enabled: Boolean(article) && active,
     onStar: handleToggleStar,
     onRead: handleToggleRead,
   });
@@ -136,8 +153,8 @@ export default function ArticleDetailScreen() {
     onLayout: onProgressLayout,
   } = useReadingProgress({
     contentKey: article ? `rss:${activeAccountId}:${article.id}` : '',
-    enabled: Boolean(article),
-    ready: Boolean(article),
+    enabled: Boolean(article) && active,
+    ready: Boolean(article) && active,
     scrollRef: scrollRef as unknown as React.RefObject<{
       scrollTo: (options: { y: number; animated: boolean }) => void;
     }>,
@@ -182,7 +199,6 @@ export default function ArticleDetailScreen() {
   if (loading) {
     return (
       <RNView style={[styles.centered, { backgroundColor: colors.background }]}>
-        <Stack.Screen options={{ headerShown: false }} />
         <Text type="secondary">正在加载文章…</Text>
       </RNView>
     );
@@ -191,13 +207,6 @@ export default function ArticleDetailScreen() {
   if (!article) {
     return (
       <RNView style={[styles.centered, { backgroundColor: colors.background }]}>
-        <Stack.Screen
-          options={{
-            headerShown: true,
-            title: '文章不存在',
-            headerShadowVisible: false,
-          }}
-        />
         <Ionicons
           name="document-text-outline"
           size={42}
@@ -207,22 +216,12 @@ export default function ArticleDetailScreen() {
         <Text type="secondary" style={styles.emptySub}>
           文章可能已被清理或所属订阅源已移除。
         </Text>
-        <BouncyButton
-          onPress={() => router.back()}
-          style={[styles.backBtn, { backgroundColor: colors.primary }]}
-        >
-          <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>
-            返回上一页
-          </Text>
-        </BouncyButton>
       </RNView>
     );
   }
 
   return (
     <RNView style={[styles.container, { backgroundColor: colors.background }]}>
-      <Stack.Screen options={{ headerShown: false }} />
-
       <DetailNavigationHeader
         title={article.title}
         collapsed={collapsedHeader}
@@ -239,7 +238,7 @@ export default function ArticleDetailScreen() {
       <ReadingScrollViewport
         ref={viewportRef}
         doubleTap={doubleTapGesture}
-        focused={focused}
+        focused={focused && active}
         scrollY={scrollY}
         viewportHeight={viewportHeight}
         contentHeight={contentHeight}
@@ -336,17 +335,9 @@ export default function ArticleDetailScreen() {
             >
               <Ionicons
                 name={article.isStarred ? 'star' : 'star-outline'}
-                size={18}
+                size={20}
                 color={article.isStarred ? colors.primary : colors.text}
               />
-              <Text
-                style={[
-                  styles.barText,
-                  { color: article.isStarred ? colors.primary : colors.text },
-                ]}
-              >
-                {article.isStarred ? '已星标' : '星标'}
-              </Text>
             </ContentActionButton>
 
             <ContentActionButton
@@ -360,12 +351,9 @@ export default function ArticleDetailScreen() {
                     ? 'mail-unread-outline'
                     : 'checkmark-done-outline'
                 }
-                size={18}
+                size={20}
                 color={colors.text}
               />
-              <Text style={[styles.barText, { color: colors.text }]}>
-                {article.isRead ? '标为未读' : '已读'}
-              </Text>
             </ContentActionButton>
 
             {safeExternalUrl && (
@@ -374,7 +362,7 @@ export default function ArticleDetailScreen() {
                 onPress={() => void Linking.openURL(safeExternalUrl)}
                 style={styles.barButton}
               >
-                <Ionicons name="open-outline" size={18} color={colors.text} />
+                <Ionicons name="open-outline" size={20} color={colors.text} />
               </ContentActionButton>
             )}
           </RNView>
@@ -394,7 +382,7 @@ export default function ArticleDetailScreen() {
               }
               style={styles.barButton}
             >
-              <Ionicons name="download-outline" size={18} color={colors.text} />
+              <Ionicons name="download-outline" size={20} color={colors.text} />
             </ContentActionButton>
             <MoreActionsButton
               accessibilityLabel="更多文章操作"
@@ -412,6 +400,110 @@ export default function ArticleDetailScreen() {
         onToggleStar={() => void handleToggleStar()}
         onToggleRead={() => void handleToggleRead()}
       />
+    </RNView>
+  );
+}
+
+export default function ArticleDetailScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ id?: string }>();
+  const routeArticleId = decodeURIComponent(
+    Array.isArray(params.id) ? params.id[0] || '' : params.id || '',
+  );
+  const focused = useIsFocused();
+  const colors = useRuntimeThemeColors();
+
+  const queueIds = useReadingQueueStore((state) => state.articleIds);
+  const setCurrentId = useReadingQueueStore((state) => state.setCurrentId);
+
+  const articleIds = useMemo(() => {
+    if (queueIds.length > 0 && queueIds.includes(routeArticleId)) {
+      return queueIds;
+    }
+    return routeArticleId ? [routeArticleId] : [];
+  }, [queueIds, routeArticleId]);
+
+  const initialIndex = Math.max(0, articleIds.indexOf(routeArticleId));
+  const [pageIndex, setPageIndex] = useState(initialIndex);
+  const pagerRef = useRef<PagerView>(null);
+
+  useEffect(() => {
+    setPageIndex(initialIndex);
+  }, [initialIndex]);
+
+  const handlePageSelected = useCallback(
+    (event: PagerViewOnPageSelectedEvent) => {
+      const next = event.nativeEvent.position;
+      setPageIndex(next);
+      const nextId = articleIds[next];
+      if (!nextId) return;
+      setCurrentId(nextId);
+      router.setParams({ id: encodeURIComponent(nextId) });
+    },
+    [articleIds, router, setCurrentId],
+  );
+
+  if (articleIds.length === 0) {
+    return (
+      <RNView style={[styles.centered, { backgroundColor: colors.background }]}>
+        <Stack.Screen
+          options={{
+            headerShown: true,
+            title: '文章不存在',
+            headerShadowVisible: false,
+          }}
+        />
+        <Text type="secondary">找不到这篇文章</Text>
+        <BouncyButton
+          onPress={() => router.back()}
+          style={[styles.backBtn, { backgroundColor: colors.primary }]}
+        >
+          <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>
+            返回上一页
+          </Text>
+        </BouncyButton>
+      </RNView>
+    );
+  }
+
+  if (articleIds.length === 1) {
+    return (
+      <>
+        <Stack.Screen options={{ headerShown: false }} />
+        <ArticleReaderPage articleId={articleIds[0]} active focused={focused} />
+      </>
+    );
+  }
+
+  return (
+    <RNView style={[styles.container, { backgroundColor: colors.background }]}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <PagerView
+        ref={pagerRef}
+        style={styles.container}
+        initialPage={initialIndex}
+        onPageSelected={handlePageSelected}
+        offscreenPageLimit={1}
+      >
+        {articleIds.map((id, index) => (
+          <RNView key={id} style={styles.container}>
+            {Math.abs(index - pageIndex) <= 1 ? (
+              <ArticleReaderPage
+                articleId={id}
+                active={index === pageIndex}
+                focused={focused}
+              />
+            ) : (
+              <RNView
+                style={[
+                  styles.centered,
+                  { backgroundColor: colors.background },
+                ]}
+              />
+            )}
+          </RNView>
+        ))}
+      </PagerView>
     </RNView>
   );
 }
@@ -447,25 +539,11 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '700',
     lineHeight: 30,
-    marginBottom: 10,
+    marginBottom: 8,
   },
-  articleMeta: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginBottom: 14,
-  },
+  articleMeta: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 },
   metaText: { fontSize: 13 },
   divider: { height: StyleSheet.hairlineWidth, marginBottom: 16 },
-  barGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  barButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-  },
-  barText: { fontSize: 13, fontWeight: '600' },
+  barGroup: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  barButton: { minWidth: 44, minHeight: 44 },
 });

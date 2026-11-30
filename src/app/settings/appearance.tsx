@@ -83,10 +83,7 @@ export default function AppearanceSettings() {
     textContrast,
     surfaceStyle,
     richContentRenderer,
-    removeImageWatermark,
     imageLoadingMode,
-    enableSegmentTap,
-    answerReadingMode,
     unreadBadgeStyle,
     updateSettings,
   } = useSettingsStore();
@@ -225,83 +222,6 @@ export default function AppearanceSettings() {
               }
             />
           </SettingItem>
-          <SettingItem
-            label="去除图片水印"
-            icon="image-outline"
-            colorScheme={colorScheme}
-          >
-            <ThemedSwitch
-              accessibilityLabel="去除图片水印"
-              accessibilityHint="正文图片加载作者上传的原文件，不带知乎水印"
-              value={removeImageWatermark}
-              onValueChange={(value) =>
-                updateSettings({ removeImageWatermark: value })
-              }
-            />
-          </SettingItem>
-          <SettingItem
-            label="显示评论划线"
-            icon="comment-bubble"
-            colorScheme={colorScheme}
-          >
-            <ThemedSwitch
-              accessibilityLabel="显示评论划线"
-              accessibilityHint="关闭后隐藏正文中的评论划线和气泡，仍可长按选字"
-              value={enableSegmentTap}
-              onValueChange={(value) =>
-                updateSettings({ enableSegmentTap: value })
-              }
-            />
-          </SettingItem>
-        </Section>
-
-        <Section title="回答阅读方式" colorScheme={colorScheme}>
-          {(
-            [
-              {
-                value: 'detail',
-                label: '回答详情',
-                description: '点击卡片后进入回答详情，左右滑动切换回答。',
-              },
-              {
-                value: 'preview-list',
-                label: '预览卡片列表',
-                description: '点击卡片后进入回答预览列表，长正文可展开或收起。',
-              },
-            ] as const
-          ).map((option) => (
-            <BouncyButton
-              key={option.value}
-              onPress={() =>
-                updateSettings({ answerReadingMode: option.value })
-              }
-              accessibilityRole="radio"
-              accessibilityState={{
-                checked: answerReadingMode === option.value,
-              }}
-              style={styles.rendererOptionRow}
-            >
-              <Ionicons
-                name={
-                  answerReadingMode === option.value
-                    ? 'radio-button-on'
-                    : 'radio-button-off'
-                }
-                size={22}
-                color={
-                  answerReadingMode === option.value
-                    ? tintColor
-                    : Colors[colorScheme].textSecondary
-                }
-              />
-              <RNView style={styles.rendererOptionCopy}>
-                <Text style={styles.rendererOptionLabel}>{option.label}</Text>
-                <Text type="secondary" style={styles.routeDescription}>
-                  {option.description}
-                </Text>
-              </RNView>
-            </BouncyButton>
-          ))}
         </Section>
 
         {/* 1. 字体风格 */}

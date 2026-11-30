@@ -30,11 +30,10 @@ interface SettingsRouteRowProps {
 
 interface SearchEntry {
   description: string;
-  href?: string;
+  href: string;
   icon: React.ComponentProps<typeof Ionicons>['name'];
   keywords: string;
   label: string;
-  kind?: 'telemetry';
 }
 
 const SEARCH_ENTRIES: ReadonlyArray<SearchEntry> = [
@@ -47,11 +46,11 @@ const SEARCH_ENTRIES: ReadonlyArray<SearchEntry> = [
   },
   {
     label: '外观与阅读',
-    description: '性能模式、主题、阅读、导航与按压反馈',
+    description: '主题、字号、行高、无图模式与导航反馈',
     icon: 'color-palette-outline',
     href: '/settings/appearance',
     keywords:
-      '外观 阅读 性能模式 轻量 滚动 卡顿 无图模式 按需加载 图片 缩略图 回答详情 预览卡片 列表 阅读方式 显示评论划线 划线评论 点击划线查看评论 正文 排版 原生 实验 tiqian super mini tiqian-super-mini native v2 网页 webview 主题 模式 深色 浅色 系统 颜色 字体 字号 行高 背景 对比度 表面 导航 预测性返回 返回手势 侧滑 底部 栏目 启动页 震动 触感 按压 视觉反馈 无反馈 水波纹 仅透明度 缩放 液态玻璃',
+      '外观 阅读 性能模式 轻量 滚动 卡顿 无图模式 按需加载 图片 缩略图 正文 排版 原生 tiqian webview 主题 深色 浅色 系统 字体 字号 行高 背景 导航 返回手势 震动 触感 按压反馈',
   },
   {
     label: '内容过滤规则',
@@ -80,14 +79,6 @@ const SEARCH_ENTRIES: ReadonlyArray<SearchEntry> = [
     icon: 'document-outline',
     href: '/opml',
     keywords: 'opml 导入 导出 备份 迁移 订阅',
-  },
-  {
-    label: '分享数据（App崩溃报告&匿名数据）',
-    description: '控制 App 崩溃报告和匿名使用数据分享',
-    icon: 'analytics-outline',
-    keywords:
-      '分享数据 隐私 统计 分析 analytics sentry 错误 崩溃 上报 匿名 诊断',
-    kind: 'telemetry',
   },
   {
     label: '报错日志',
@@ -244,21 +235,15 @@ export default function SettingsScreen() {
               title={`搜索结果 · ${searchResults.length}`}
               colorScheme={colorScheme}
             >
-              {searchResults.map((entry) => {
-                if (entry.kind === 'telemetry') {
-                  return <TelemetrySettingRow key={entry.label} />;
-                }
-                if (!entry.href) return null;
-                return (
-                  <SettingsRouteRow
-                    key={entry.href}
-                    icon={entry.icon}
-                    label={entry.label}
-                    description={entry.description}
-                    onPress={() => router.push(entry.href as Href)}
-                  />
-                );
-              })}
+              {searchResults.map((entry) => (
+                <SettingsRouteRow
+                  key={entry.href}
+                  icon={entry.icon}
+                  label={entry.label}
+                  description={entry.description}
+                  onPress={() => router.push(entry.href as Href)}
+                />
+              ))}
             </Section>
           ) : (
             <RNView
@@ -281,7 +266,7 @@ export default function SettingsScreen() {
               <SettingsRouteRow
                 icon="color-palette-outline"
                 label="外观与阅读"
-                description="性能模式、主题、阅读、导航与按压反馈"
+                description="主题、字号、行高、无图模式与导航反馈"
                 onPress={() => router.push('/settings/appearance')}
               />
             </Section>
@@ -313,9 +298,11 @@ export default function SettingsScreen() {
               />
             </Section>
 
-            <Section title="分享数据" colorScheme={colorScheme}>
-              <TelemetrySettingRow />
-            </Section>
+            {isTelemetryRemoteEnabled() ? (
+              <Section title="分享数据" colorScheme={colorScheme}>
+                <TelemetrySettingRow />
+              </Section>
+            ) : null}
 
             <Section title="关于与支持" colorScheme={colorScheme}>
               <SettingsRouteRow

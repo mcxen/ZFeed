@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { type Href, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Image,
@@ -18,6 +18,7 @@ import { MoreActionsButton } from '@/components/MoreActionsButton';
 import { ShareMenu } from '@/components/ShareMenu';
 import { Text, useRuntimeThemeColors } from '@/components/Themed';
 import { ZhihuContent } from '@/features/rich-content';
+import { openArticleReader } from '@/rss/openArticle';
 import { plainTextToHtml, resolveSafeHttpUrl } from '@/rss/parser';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import type { RssArticle } from '@/types/rss';
@@ -29,17 +30,19 @@ import { getSafeExternalUrl } from '@/utils/url';
 export interface RssArticleCardProps {
   article: RssArticle;
   onPress?: (article: RssArticle) => void;
+  /** 左右滑动切换时的文章队列；不传则仅打开单篇。 */
+  readingQueueIds?: readonly string[];
   onToggleStar?: (article: RssArticle) => void;
   onToggleRead?: (article: RssArticle) => void;
   compact?: boolean;
   showFeedBadge?: boolean;
   showActionRow?: boolean;
 }
-
 export const RssArticleCard = React.memo(
   ({
     article,
     onPress,
+    readingQueueIds,
     onToggleStar,
     onToggleRead,
     compact = false,
@@ -88,8 +91,8 @@ export const RssArticleCard = React.memo(
         onPress(article);
         return;
       }
-      router.push(`/article/${encodeURIComponent(article.id)}` as Href);
-    }, [article, onPress, router]);
+      openArticleReader(router, article.id, readingQueueIds);
+    }, [article, onPress, readingQueueIds, router]);
 
     const handleLongPress = () => {
       if (performanceMode) {
@@ -237,25 +240,13 @@ export const RssArticleCard = React.memo(
                   >
                     <Ionicons
                       name={article.isStarred ? 'star' : 'star-outline'}
-                      size={16}
+                      size={18}
                       color={
                         article.isStarred
                           ? colors.primary
                           : colors.textSecondary
                       }
                     />
-                    <Text
-                      style={[
-                        styles.actionLabel,
-                        {
-                          color: article.isStarred
-                            ? colors.primary
-                            : colors.textSecondary,
-                        },
-                      ]}
-                    >
-                      {article.isStarred ? '已星标' : '星标'}
-                    </Text>
                   </ContentActionButton>
                 )}
 
@@ -273,23 +264,11 @@ export const RssArticleCard = React.memo(
                           ? 'checkmark-circle'
                           : 'checkmark-circle-outline'
                       }
-                      size={16}
+                      size={18}
                       color={
                         article.isRead ? colors.textTertiary : colors.primary
                       }
                     />
-                    <Text
-                      style={[
-                        styles.actionLabel,
-                        {
-                          color: article.isRead
-                            ? colors.textTertiary
-                            : colors.textSecondary,
-                        },
-                      ]}
-                    >
-                      {article.isRead ? '已读' : '标为已读'}
-                    </Text>
                   </ContentActionButton>
                 )}
 
@@ -409,10 +388,9 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-  },
-  actionLabel: {
-    fontSize: 12,
-    fontWeight: '500',
+    minWidth: 36,
+    minHeight: 36,
+    justifyContent: 'center',
   },
   previewWrap: {
     padding: 16,
