@@ -45,6 +45,8 @@ export interface GlassTopNavigationProps {
   useLiquidGlass?: boolean;
   onTabPress: (index: number) => void;
   onSearchPress: () => void;
+  /** 右上角「更多」：排序、视图切换等。 */
+  onMorePress?: () => void;
 }
 
 /**
@@ -68,11 +70,13 @@ export function GlassTopNavigation({
   useLiquidGlass,
   onTabPress,
   onSearchPress,
+  onMorePress,
 }: GlassTopNavigationProps) {
   const liquidGlassActive = useIsLiquidGlassActive(useLiquidGlass ?? true);
   const borderColor = useThemeColor({}, 'contentBorder');
 
   const labels: Record<string, string> = {
+    recommend: '推荐',
     all: '全部',
     unread: '未读',
     today: '今日',
@@ -191,52 +195,110 @@ export function GlassTopNavigation({
           </ScrollableNavigationRow>
         </View>
 
-        {/* 2. 右侧固定独立搜索按钮 (原生 Liquid Glass regular 或普通 BlurView 圆形按钮) */}
-        {liquidGlassActive ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="搜索"
-            onPress={onSearchPress}
-            style={styles.searchBtnWrapper}
-          >
-            <GlassView
-              glassEffectStyle="regular"
-              colorScheme={colorScheme === 'dark' ? 'dark' : 'light'}
-              isInteractive
-              style={[
-                styles.searchGlass,
-                { borderColor, borderWidth: StyleSheet.hairlineWidth },
-              ]}
+        {/* 2. 右侧：更多 + 搜索 */}
+        <View style={styles.rightActions}>
+          {onMorePress ? (
+            liquidGlassActive ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="更多"
+                onPress={onMorePress}
+                style={styles.searchBtnWrapper}
+              >
+                <GlassView
+                  glassEffectStyle="regular"
+                  colorScheme={colorScheme === 'dark' ? 'dark' : 'light'}
+                  isInteractive
+                  style={[
+                    styles.searchGlass,
+                    { borderColor, borderWidth: StyleSheet.hairlineWidth },
+                  ]}
+                >
+                  <Ionicons
+                    name="ellipsis-horizontal"
+                    size={20}
+                    color={textColor}
+                  />
+                </GlassView>
+              </Pressable>
+            ) : (
+              <BouncyButton
+                accessibilityRole="button"
+                accessibilityLabel="更多"
+                onPress={onMorePress}
+                style={styles.searchBtnWrapper}
+              >
+                <BlurView
+                  intensity={100}
+                  tint={colorScheme === 'dark' ? 'dark' : 'light'}
+                  style={[
+                    styles.searchGlass,
+                    {
+                      backgroundColor:
+                        colorScheme === 'dark'
+                          ? 'rgba(0,0,0,0.7)'
+                          : 'rgba(255,255,255,0.85)',
+                      borderColor,
+                      borderWidth: StyleSheet.hairlineWidth,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="ellipsis-horizontal"
+                    size={20}
+                    color={textColor}
+                  />
+                </BlurView>
+              </BouncyButton>
+            )
+          ) : null}
+
+          {liquidGlassActive ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="搜索"
+              onPress={onSearchPress}
+              style={styles.searchBtnWrapper}
             >
-              <Ionicons name="search" size={20} color={textColor} />
-            </GlassView>
-          </Pressable>
-        ) : (
-          <BouncyButton
-            accessibilityRole="button"
-            accessibilityLabel="搜索"
-            onPress={onSearchPress}
-            style={styles.searchBtnWrapper}
-          >
-            <BlurView
-              intensity={100}
-              tint={colorScheme === 'dark' ? 'dark' : 'light'}
-              style={[
-                styles.searchGlass,
-                {
-                  backgroundColor:
-                    colorScheme === 'dark'
-                      ? 'rgba(0,0,0,0.7)'
-                      : 'rgba(255,255,255,0.85)',
-                  borderColor,
-                  borderWidth: StyleSheet.hairlineWidth,
-                },
-              ]}
+              <GlassView
+                glassEffectStyle="regular"
+                colorScheme={colorScheme === 'dark' ? 'dark' : 'light'}
+                isInteractive
+                style={[
+                  styles.searchGlass,
+                  { borderColor, borderWidth: StyleSheet.hairlineWidth },
+                ]}
+              >
+                <Ionicons name="search" size={20} color={textColor} />
+              </GlassView>
+            </Pressable>
+          ) : (
+            <BouncyButton
+              accessibilityRole="button"
+              accessibilityLabel="搜索"
+              onPress={onSearchPress}
+              style={styles.searchBtnWrapper}
             >
-              <Ionicons name="search" size={20} color={textColor} />
-            </BlurView>
-          </BouncyButton>
-        )}
+              <BlurView
+                intensity={100}
+                tint={colorScheme === 'dark' ? 'dark' : 'light'}
+                style={[
+                  styles.searchGlass,
+                  {
+                    backgroundColor:
+                      colorScheme === 'dark'
+                        ? 'rgba(0,0,0,0.7)'
+                        : 'rgba(255,255,255,0.85)',
+                    borderColor,
+                    borderWidth: StyleSheet.hairlineWidth,
+                  },
+                ]}
+              >
+                <Ionicons name="search" size={20} color={textColor} />
+              </BlurView>
+            </BouncyButton>
+          )}
+        </View>
       </ContainerView>
     </Animated.View>
   );
@@ -251,6 +313,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     height: 48,
+  },
+  rightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   tabsTrackWrapper: {
     flex: 1,

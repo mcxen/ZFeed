@@ -107,7 +107,15 @@ export interface OpmlOutlineEntry {
   folderName?: string;
 }
 
-export type ArticleListFilter = 'all' | 'unread' | 'today' | 'starred';
+export type ArticleListFilter =
+  | 'recommend'
+  | 'all'
+  | 'unread'
+  | 'today'
+  | 'starred';
+
+/** 首页信息流排序。 */
+export type HomeFeedSort = 'time' | 'unreadFirst' | 'random';
 
 export interface RssAccountStats {
   feedCount: number;

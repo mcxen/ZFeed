@@ -32,7 +32,9 @@ export interface CollapsedGroup {
 export type FilteredFeedItem = RssArticle | CollapsedGroup;
 
 export function supportsLocalFeedFilter(tab: string): boolean {
-  return tab === 'all' || tab === 'unread' || tab === 'today';
+  return (
+    tab === 'recommend' || tab === 'all' || tab === 'unread' || tab === 'today'
+  );
 }
 
 const SPONSORED_PATTERNS = [

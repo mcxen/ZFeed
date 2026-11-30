@@ -24,6 +24,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
 import { GlassTopNavigation } from '@/components/home/GlassTopNavigation';
+import { ActionSheet } from '@/components/overlays/ActionSheet';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { RssArticleCard } from '@/components/RssArticleCard';
 import { Text, useRuntimeThemeColors } from '@/components/Themed';
@@ -37,9 +38,9 @@ import {
   toggleArticleStarState,
 } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
-import { type TabKey, useSettingsStore } from '@/store/useSettingsStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import { useSourceStore } from '@/store/useSourceStore';
-import type { ArticleListFilter, RssArticle } from '@/types/rss';
+import type { ArticleListFilter, HomeFeedSort, RssArticle } from '@/types/rss';
 import {
   applyFeedFilter,
   type CollapsedGroup,
@@ -48,14 +49,8 @@ import {
   isCollapsedGroup,
   supportsLocalFeedFilter,
 } from '@/utils/feedFilter';
+import { homeFeedSortLabel, sortHomeArticles } from '@/utils/homeFeedSort';
 import { showToast } from '@/utils/toast';
-
-const FEED_TABS: ReadonlyArray<ArticleListFilter> = [
-  'all',
-  'unread',
-  'today',
-  'starred',
-];
 
 function CollapsedGroupRow({
   group,
@@ -127,6 +122,8 @@ export default function HomeReadingScreen() {
 
   const visibleTabs = useSettingsStore((state) => state.visibleTabs);
   const defaultTab = useSettingsStore((state) => state.defaultTab);
+  const homeFeedSort = useSettingsStore((state) => state.homeFeedSort);
+  const updateSettings = useSettingsStore((state) => state.updateSettings);
   const useNativeIOSBottomTabs = useSettingsStore(
     (state) => state.useNativeIOSBottomTabs,
   );
@@ -156,34 +153,53 @@ export default function HomeReadingScreen() {
   const activeAccount =
     accounts.find((item) => item.id === activeAccountId) ?? accounts[0];
 
-  const currentTabs = useMemo<ArticleListFilter[]>(() => {
-    const filtered = FEED_TABS.filter((tab) =>
-      visibleTabs.includes(tab as TabKey),
-    );
-    return filtered.length > 0 ? filtered : ['all'];
-  }, [visibleTabs]);
+  /** 第一栏可在推荐 / 全部 / 今日 / 星标间切换；第二栏固定未读。 */
+  const [primaryView, setPrimaryView] =
+    useState<ArticleListFilter>('recommend');
+  const currentTabs = useMemo<ArticleListFilter[]>(
+    () => [primaryView, 'unread'],
+    [primaryView],
+  );
 
   const initialTabIndex = useMemo(() => {
     const requested = Array.isArray(params.tab) ? params.tab[0] : params.tab;
-    if (requested && currentTabs.includes(requested as ArticleListFilter)) {
-      return currentTabs.indexOf(requested as ArticleListFilter);
-    }
-    if (currentTabs.includes(defaultTab as ArticleListFilter)) {
-      return currentTabs.indexOf(defaultTab as ArticleListFilter);
+    if (requested === 'unread' || defaultTab === 'unread') return 1;
+    if (
+      requested === 'all' ||
+      requested === 'today' ||
+      requested === 'starred' ||
+      requested === 'recommend'
+    ) {
+      return 0;
     }
     return 0;
-  }, [currentTabs, defaultTab, params.tab]);
+  }, [defaultTab, params.tab]);
+
+  useEffect(() => {
+    const requested = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+    if (
+      requested === 'recommend' ||
+      requested === 'all' ||
+      requested === 'today' ||
+      requested === 'starred'
+    ) {
+      setPrimaryView(requested);
+    }
+  }, [params.tab]);
 
   const [currentPage, setCurrentPage] = useState(initialTabIndex);
   const [articlesByTab, setArticlesByTab] = useState<
     Record<ArticleListFilter, RssArticle[]>
   >({
+    recommend: [],
     all: [],
     unread: [],
     today: [],
     starred: [],
   });
   const [refreshing, setRefreshing] = useState(false);
+  const [moreVisible, setMoreVisible] = useState(false);
+  const [recommendSeed, setRecommendSeed] = useState(() => Date.now());
 
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const didAutoRefreshRef = useRef(false);
@@ -236,7 +252,13 @@ export default function HomeReadingScreen() {
         limit: 150,
       }),
     ]);
-    setArticlesByTab({ all, unread, today, starred });
+    setArticlesByTab({
+      recommend: all,
+      all,
+      unread,
+      today,
+      starred,
+    });
   }, [activeAccount?.id, activeAccount?.type, activeAccountId]);
 
   useFocusEffect(
@@ -260,6 +282,7 @@ export default function HomeReadingScreen() {
     try {
       const result = await syncPromise;
       await loadAllTabs();
+      setRecommendSeed(Date.now());
       if (result.failedFeeds > 0 && result.addedOrUpdatedArticles === 0) {
         showToast(
           result.errors[0]?.message ||
@@ -268,7 +291,7 @@ export default function HomeReadingScreen() {
       } else if (result.addedOrUpdatedArticles > 0) {
         showToast(`同步成功：更新 ${result.addedOrUpdatedArticles} 篇文章`);
       } else {
-        showToast('已是最新内容');
+        showToast('暂时没有新文章，已为你换一批推荐顺序');
       }
     } catch (error) {
       showToast(
@@ -300,23 +323,38 @@ export default function HomeReadingScreen() {
   );
 
   const filteredDataByTab = useMemo(() => {
-    const entries = currentTabs.map((tab) => {
-      const source = articlesByTab[tab];
-      if (!enableLocalFeedFilter || !supportsLocalFeedFilter(tab)) {
-        return [tab, source as FilteredFeedItem[]] as const;
-      }
-      return [tab, applyFeedFilter(source, filterRules, filterMode)] as const;
-    });
+    const entries = (Object.keys(articlesByTab) as ArticleListFilter[]).map(
+      (tab) => {
+        const raw = articlesByTab[tab] ?? [];
+        const sorted =
+          tab === 'recommend' || tab === 'all'
+            ? sortHomeArticles(
+                raw,
+                tab === 'recommend' ? homeFeedSort : 'time',
+                `${activeAccountId}:${tab}:${recommendSeed}`,
+              )
+            : raw;
+        if (
+          !enableLocalFeedFilter ||
+          !supportsLocalFeedFilter(tab === 'recommend' ? 'all' : tab)
+        ) {
+          return [tab, sorted as FilteredFeedItem[]] as const;
+        }
+        return [tab, applyFeedFilter(sorted, filterRules, filterMode)] as const;
+      },
+    );
     return Object.fromEntries(entries) as Record<
       ArticleListFilter,
       FilteredFeedItem[]
     >;
   }, [
+    activeAccountId,
     articlesByTab,
-    currentTabs,
     enableLocalFeedFilter,
     filterMode,
     filterRules,
+    homeFeedSort,
+    recommendSeed,
   ]);
 
   const handleTabPress = (index: number) => {
@@ -384,6 +422,7 @@ export default function HomeReadingScreen() {
         useLiquidGlass={useNativeIOSBottomTabs}
         onTabPress={handleTabPress}
         onSearchPress={() => router.push('/search' as Href)}
+        onMorePress={() => setMoreVisible(true)}
       />
 
       <ScrollView
@@ -483,12 +522,16 @@ export default function HomeReadingScreen() {
                           ? '太棒了，已全部读完'
                           : tab === 'starred'
                             ? '暂无星标收藏文章'
-                            : '还没有同步任何文章'}
+                            : tab === 'recommend'
+                              ? '推荐流还是空的'
+                              : '还没有同步任何文章'}
                       </Text>
                       <Text type="secondary" style={styles.emptySub}>
                         {tab === 'starred'
                           ? '在阅读文章时点击星标按钮即可永久收藏在这里。'
-                          : '下拉页面立即同步订阅源，或前往「订阅」添加更多源。'}
+                          : tab === 'unread'
+                            ? '去「推荐」随便逛逛，或下拉同步看看有没有新内容。'
+                            : '下拉同步订阅源；没有新文时也会为你打乱推荐顺序，减少失落感。'}
                       </Text>
                       <BouncyButton
                         onPress={() => void handleRefresh()}
@@ -500,7 +543,7 @@ export default function HomeReadingScreen() {
                         <Text
                           style={{ color: colors.onPrimary, fontWeight: '600' }}
                         >
-                          立即同步订阅源
+                          {tab === 'recommend' ? '刷新推荐' : '立即同步订阅源'}
                         </Text>
                       </BouncyButton>
                     </RNView>
@@ -562,6 +605,90 @@ export default function HomeReadingScreen() {
           </BouncyButton>
         </Animated.View>
       )}
+
+      <ActionSheet
+        visible={moreVisible}
+        onClose={() => setMoreVisible(false)}
+        title="首页视图与排序"
+        subtitle={`当前排序：${homeFeedSortLabel(homeFeedSort)}`}
+        options={[
+          {
+            key: 'view-recommend',
+            label: '推荐',
+            icon: 'color-wand-outline',
+            onPress: () => {
+              setPrimaryView('recommend');
+              handleTabPress(0);
+            },
+          },
+          {
+            key: 'view-all',
+            label: '全部',
+            icon: 'list-outline',
+            onPress: () => {
+              setPrimaryView('all');
+              handleTabPress(0);
+            },
+          },
+          {
+            key: 'view-today',
+            label: '今日',
+            icon: 'calendar-outline',
+            onPress: () => {
+              setPrimaryView('today');
+              handleTabPress(0);
+            },
+          },
+          {
+            key: 'view-starred',
+            label: '星标',
+            icon: 'star-outline',
+            onPress: () => {
+              setPrimaryView('starred');
+              handleTabPress(0);
+            },
+          },
+          {
+            key: 'sort-random',
+            label: '排序：随机推荐',
+            icon: 'shuffle-outline',
+            onPress: () => {
+              updateSettings({ homeFeedSort: 'random' satisfies HomeFeedSort });
+              setRecommendSeed(Date.now());
+              showToast('已切换为随机推荐');
+            },
+          },
+          {
+            key: 'sort-time',
+            label: '排序：时间倒序',
+            icon: 'time-outline',
+            onPress: () => {
+              updateSettings({ homeFeedSort: 'time' });
+              showToast('已切换为时间倒序');
+            },
+          },
+          {
+            key: 'sort-unread',
+            label: '排序：未读优先',
+            icon: 'mail-unread-outline',
+            onPress: () => {
+              updateSettings({ homeFeedSort: 'unreadFirst' });
+              showToast('已切换为未读优先');
+            },
+          },
+          {
+            key: 'reshuffle',
+            label: '换一批推荐',
+            icon: 'refresh-outline',
+            onPress: () => {
+              setRecommendSeed(Date.now());
+              setPrimaryView('recommend');
+              handleTabPress(0);
+              showToast('已换一批推荐顺序');
+            },
+          },
+        ]}
+      />
     </RNView>
   );
 }

@@ -47,6 +47,7 @@ export function NavigationInteractionSettings() {
   } = settings;
 
   const tabLabels: Record<TabKey, string> = {
+    recommend: '推荐',
     all: '全部',
     unread: '未读',
     today: '今日',

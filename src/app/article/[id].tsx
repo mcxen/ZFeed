@@ -75,10 +75,13 @@ function ArticleReaderPage({
   const [loading, setLoading] = useState(true);
   const [shareVisible, setShareVisible] = useState(false);
   const [collapsedHeader, setCollapsedHeader] = useState(false);
+  /** 下滚时底栏收拢到左侧，只保留主操作岛。 */
+  const [chromeCompact, setChromeCompact] = useState(false);
 
   const scrollRef =
     useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const viewportRef = useRef<React.ComponentRef<typeof RNView>>(null);
+  const lastScrollYRef = useRef(0);
   const scrollY = useSharedValue(0);
   const viewportHeight = useSharedValue(0);
   const contentHeight = useSharedValue(0);
@@ -160,12 +163,28 @@ function ArticleReaderPage({
     }>,
   });
 
+  const updateChromeFromScroll = useCallback((y: number) => {
+    const previous = lastScrollYRef.current;
+    lastScrollYRef.current = y;
+    const delta = y - previous;
+    // 顶部保持完整操作区；下滚收拢，上滚展开。
+    if (y < 48) {
+      setCollapsedHeader(false);
+      setChromeCompact(false);
+      return;
+    }
+    setCollapsedHeader(y > 72);
+    if (delta > 4) setChromeCompact(true);
+    else if (delta < -4) setChromeCompact(false);
+  }, []);
+
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
       const y = event.contentOffset.y;
       scrollY.value = y;
-      headerProgress.value = Math.min(1, Math.max(0, (y - 36) / 60));
-      runOnJS(setCollapsedHeader)(y > 56);
+      // 沉浸式：滚过一屏才逐渐显现顶栏背景与标题。
+      headerProgress.value = Math.min(1, Math.max(0, (y - 64) / 96));
+      runOnJS(updateChromeFromScroll)(y);
       runOnJS(onProgressScroll)(y);
     },
   });
@@ -231,7 +250,6 @@ function ArticleReaderPage({
           scrollRef.current?.scrollTo({ y: 0, animated: true })
         }
         onMore={() => setShareVisible(true)}
-        moreAlwaysVisible
         floatingActions
       />
 
@@ -324,6 +342,8 @@ function ArticleReaderPage({
       <ContentActionBar
         bottomInset={insets.bottom}
         variant="islands"
+        shrinkLeading={chromeCompact}
+        interactiveGlass
         leading={
           <RNView style={styles.barGroup}>
             <ContentActionButton
@@ -356,7 +376,7 @@ function ArticleReaderPage({
               />
             </ContentActionButton>
 
-            {safeExternalUrl && (
+            {!chromeCompact && safeExternalUrl ? (
               <ContentActionButton
                 accessibilityLabel="在浏览器中打开原文"
                 onPress={() => void Linking.openURL(safeExternalUrl)}
@@ -364,31 +384,37 @@ function ArticleReaderPage({
               >
                 <Ionicons name="open-outline" size={20} color={colors.text} />
               </ContentActionButton>
-            )}
+            ) : null}
           </RNView>
         }
         trailing={
-          <RNView style={styles.barGroup}>
-            <ContentActionButton
-              accessibilityLabel="导出文章"
-              onPress={() =>
-                router.push(
-                  contentExportHref({
-                    type: 'article',
-                    id: article.id,
-                    sessionVersion,
-                  }),
-                )
-              }
-              style={styles.barButton}
-            >
-              <Ionicons name="download-outline" size={20} color={colors.text} />
-            </ContentActionButton>
-            <MoreActionsButton
-              accessibilityLabel="更多文章操作"
-              onPress={() => setShareVisible(true)}
-            />
-          </RNView>
+          chromeCompact ? undefined : (
+            <RNView style={styles.barGroup}>
+              <ContentActionButton
+                accessibilityLabel="导出文章"
+                onPress={() =>
+                  router.push(
+                    contentExportHref({
+                      type: 'article',
+                      id: article.id,
+                      sessionVersion,
+                    }),
+                  )
+                }
+                style={styles.barButton}
+              >
+                <Ionicons
+                  name="download-outline"
+                  size={20}
+                  color={colors.text}
+                />
+              </ContentActionButton>
+              <MoreActionsButton
+                accessibilityLabel="更多文章操作"
+                onPress={() => setShareVisible(true)}
+              />
+            </RNView>
+          )
         }
       />
 

@@ -58,6 +58,7 @@ const VALID_SURFACE_STYLES: ReadonlyArray<SurfaceStyle> = ['layered', 'flat'];
 const DEFAULT_LARGE_SCREEN_LIST_RATIO = 1 / 3;
 const DEFAULT_ARTICLE_RETENTION_DAYS = 30;
 const VALID_TAB_KEYS: ReadonlyArray<TabKey> = [
+  'recommend',
   'all',
   'unread',
   'today',
@@ -68,7 +69,7 @@ const VALID_TAB_KEYS: ReadonlyArray<TabKey> = [
 
 function normalizeTabKeys(value: unknown): TabKey[] {
   if (!Array.isArray(value)) {
-    return ['all', 'unread', 'today', 'starred', 'subscriptions', 'profile'];
+    return ['recommend', 'unread', 'subscriptions', 'profile'];
   }
   const filtered = value.filter(
     (item): item is TabKey =>
@@ -167,6 +168,7 @@ function isValidRichContentRenderer(v: unknown): v is RichContentRenderer {
 }
 
 export type TabKey =
+  | 'recommend'
   | 'all'
   | 'unread'
   | 'today'
@@ -242,8 +244,9 @@ export interface AppSettings {
   filterBlockEmptyBody: boolean;
   /** 星标文章豁免本地过滤规则。 */
   filterKeepStarred: boolean;
+  /** 首页推荐流排序：时间 / 未读优先 / 随机。 */
+  homeFeedSort: 'time' | 'unreadFirst' | 'random';
 }
-
 interface SettingsState extends AppSettings {
   updateSettings: (settings: Partial<AppSettings>) => void;
   resetSettings: () => void;
@@ -256,15 +259,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   readingBackground: 'default',
   textContrast: 'standard',
   surfaceStyle: 'layered',
-  visibleTabs: [
-    'all',
-    'unread',
-    'today',
-    'starred',
-    'subscriptions',
-    'profile',
-  ],
-  defaultTab: 'all',
+  visibleTabs: ['recommend', 'unread', 'subscriptions', 'profile'],
+  defaultTab: 'recommend',
   borderRadius: 12,
   richContentRenderer: 'native-v2',
   removeImageWatermark: true,
@@ -294,6 +290,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   filterBlockSponsored: false,
   filterBlockEmptyBody: false,
   filterKeepStarred: true,
+  homeFeedSort: 'random',
 };
 
 export const useSettingsStore = create<SettingsState>()(
@@ -416,6 +413,13 @@ export const useSettingsStore = create<SettingsState>()(
           if (typeof nextSettings.filterKeepStarred !== 'boolean') {
             nextSettings.filterKeepStarred = true;
           }
+          if (
+            nextSettings.homeFeedSort !== 'time' &&
+            nextSettings.homeFeedSort !== 'unreadFirst' &&
+            nextSettings.homeFeedSort !== 'random'
+          ) {
+            nextSettings.homeFeedSort = 'random';
+          }
           return nextSettings;
         }),
       resetSettings: () => set(DEFAULT_SETTINGS),
@@ -423,7 +427,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'zfeed-settings-storage',
       storage: createJSONStorage(() => settingsStorage),
-      version: 27,
+      version: 28,
       onRehydrateStorage: () => () => useInitialSettingsReady.setState(true),
       migrate: (rawPersistedState: unknown, version: number) => {
         const persistedState =
@@ -482,6 +486,36 @@ export const useSettingsStore = create<SettingsState>()(
           persistedState.filterBlockEmptyBody === true;
         persistedState.filterKeepStarred =
           persistedState.filterKeepStarred !== false;
+
+        // v28：首页默认「推荐 + 未读」，并补齐排序偏好。
+        if (version < 28) {
+          const tabs = normalizeTabKeys(persistedState.visibleTabs);
+          const nextTabs = tabs.filter(
+            (tab) => tab === 'subscriptions' || tab === 'profile',
+          );
+          persistedState.visibleTabs = normalizeTabKeys([
+            'recommend',
+            'unread',
+            ...nextTabs,
+          ]);
+          persistedState.defaultTab = 'recommend';
+        }
+        if (
+          persistedState.homeFeedSort !== 'time' &&
+          persistedState.homeFeedSort !== 'unreadFirst' &&
+          persistedState.homeFeedSort !== 'random'
+        ) {
+          persistedState.homeFeedSort = 'random';
+        }
+        if (
+          typeof persistedState.defaultTab !== 'string' ||
+          !(persistedState.visibleTabs as string[]).includes(
+            persistedState.defaultTab,
+          )
+        ) {
+          persistedState.defaultTab =
+            (persistedState.visibleTabs as TabKey[])[0] || 'recommend';
+        }
 
         if (version < 9) {
           persistedState.enableHapticFeedback =
