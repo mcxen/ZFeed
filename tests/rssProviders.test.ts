@@ -475,4 +475,42 @@ describe('inoreaderProvider (also FreshRSS / GReader compatible)', () => {
       true,
     );
   });
+
+  test('cookie read state writes locally before the remote upload settles', async () => {
+    let release: ((value: unknown) => void) | undefined;
+    mockedAxios.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const cloudAccount: SourceAccount = {
+      id: 'ino-cookie',
+      type: 'inoreader',
+      name: 'Inoreader Cookie',
+      baseUrl: 'https://www.inoreader.com',
+      authStatus: 'ready',
+      createdAt: 1,
+    };
+
+    await inoreaderProvider.setReadState(
+      cloudAccount,
+      ['local-article'],
+      ['51331500698'],
+      true,
+      { cookieHeader: 'al=secret; ssid=abc' },
+    );
+
+    expect(rssRepository.setArticlesRead).toHaveBeenCalledWith(
+      'ino-cookie',
+      ['local-article'],
+      true,
+    );
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect.stringContaining('xjxfun=read_article'),
+      expect.any(String),
+      expect.any(Object),
+    );
+    release?.({ status: 200, data: '{"xjxobj":[]}' });
+  });
 });

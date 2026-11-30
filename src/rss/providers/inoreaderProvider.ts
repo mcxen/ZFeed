@@ -26,6 +26,7 @@ import {
   resolveInoreaderAuthMode,
   setInoreaderArticleStarred,
 } from './inoreaderCookieClient';
+import { enqueueInoreaderReadSync } from './inoreaderReadSync';
 import { localProvider } from './localProvider';
 import type {
   ConnectionTestResult,
@@ -592,19 +593,28 @@ export const inoreaderProvider: FeedSourceProvider = {
     isRead: boolean,
     credentials: SourceCredentials | null,
   ): Promise<void> {
+    // 先落本地，打开文章和「全部已读」不再等 Inoreader 网络往返。
+    await rssRepository.setArticlesRead(account.id, articleIds, isRead);
+
     const mode = resolveInoreaderAuthMode(credentials);
     if (mode === 'cookie' && isRead) {
       const cookieHeader = requireCookieHeader(credentials);
       const baseUrl = getBaseUrl(account);
       for (const remoteId of remoteIds) {
         if (!isInoreaderArticleAid(remoteId)) continue;
-        try {
-          await markInoreaderArticleRead(baseUrl, cookieHeader, remoteId);
-        } catch {
-          // 本地状态仍更新；远端失败不阻断阅读体验。
-        }
+        const aid = remoteId;
+        enqueueInoreaderReadSync(async () => {
+          try {
+            await markInoreaderArticleRead(baseUrl, cookieHeader, aid);
+          } catch {
+            // 本地已读保留；远端失败下次打开或全部已读时再试。
+          }
+        });
       }
-    } else if (mode === 'api') {
+      return;
+    }
+
+    if (mode === 'api') {
       const validRemoteIds = remoteIds.filter(Boolean);
       if (validRemoteIds.length > 0 && credentials?.accessToken?.trim()) {
         const baseUrl = getBaseUrl(account);
@@ -613,16 +623,19 @@ export const inoreaderProvider: FeedSourceProvider = {
         for (const remoteId of validRemoteIds) {
           body.append('i', remoteId);
         }
-        await axios.post(`${baseUrl}/reader/api/0/edit-tag`, body.toString(), {
-          timeout: REQUEST_TIMEOUT_MS,
-          headers: {
-            ...buildApiHeaders(credentials),
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
+        const payload = body.toString();
+        const headers = {
+          ...buildApiHeaders(credentials),
+          'Content-Type': 'application/x-www-form-urlencoded',
+        };
+        enqueueInoreaderReadSync(async () => {
+          await axios.post(`${baseUrl}/reader/api/0/edit-tag`, payload, {
+            timeout: REQUEST_TIMEOUT_MS,
+            headers,
+          });
         });
       }
     }
-    await rssRepository.setArticlesRead(account.id, articleIds, isRead);
   },
 
   async setStarredState(
