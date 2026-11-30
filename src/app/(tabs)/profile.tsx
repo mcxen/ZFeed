@@ -1,9 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { type Href, Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Platform, View as RNView, StyleSheet } from 'react-native';
+import { View as RNView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
+import {
+  ANDROID_FLOATING_TAB_CLEARANCE,
+  AndroidFloatingTabBar,
+  shouldShowAndroidFloatingTabBar,
+} from '@/components/home/AndroidFloatingTabBar';
 import { BottomSheet } from '@/components/overlays/BottomSheet';
 import { SheetScrollView } from '@/components/overlays/SheetScrollView';
 import { MyProfileScrollView } from '@/components/profile/MyProfileScrollView';
@@ -39,8 +44,9 @@ export default function ProfileScreen() {
   const useNativeIOSBottomTabs = useSettingsStore(
     (state) => state.useNativeIOSBottomTabs,
   );
-  const visibleTabs = useSettingsStore((state) => state.visibleTabs);
-  const showAndroidBottomBar = Platform.OS !== 'ios' || !useNativeIOSBottomTabs;
+  const showAndroidBottomBar = shouldShowAndroidFloatingTabBar(
+    useNativeIOSBottomTabs,
+  );
 
   const [stats, setStats] = useState<RssAccountStats>({
     feedCount: 0,
@@ -196,50 +202,14 @@ export default function ProfileScreen() {
 
         <RNView
           style={{
-            height: insets.bottom + (showAndroidBottomBar ? 92 : 36),
+            height:
+              insets.bottom +
+              (showAndroidBottomBar ? ANDROID_FLOATING_TAB_CLEARANCE : 36),
           }}
         />
       </MyProfileScrollView>
 
-      {showAndroidBottomBar && (
-        <RNView
-          style={[
-            styles.bottomBar,
-            {
-              backgroundColor: cardColor,
-              borderTopColor: dividerColor,
-              paddingBottom: Math.max(insets.bottom, 8),
-            },
-          ]}
-        >
-          <BouncyButton
-            onPress={() => router.replace('/(tabs)' as Href)}
-            style={styles.bottomTab}
-          >
-            <Ionicons name="newspaper-outline" size={20} color={mutedColor} />
-            <Text style={[styles.bottomLabel, { color: mutedColor }]}>
-              阅读
-            </Text>
-          </BouncyButton>
-          {visibleTabs.includes('subscriptions') && (
-            <BouncyButton
-              onPress={() => router.replace('/(tabs)/subscriptions' as Href)}
-              style={styles.bottomTab}
-            >
-              <Ionicons name="radio-outline" size={20} color={mutedColor} />
-              <Text style={[styles.bottomLabel, { color: mutedColor }]}>
-                订阅
-              </Text>
-            </BouncyButton>
-          )}
-          <BouncyButton onPress={() => {}} style={styles.bottomTab}>
-            <Ionicons name="person" size={20} color={primaryColor} />
-            <Text style={[styles.bottomLabel, { color: primaryColor }]}>
-              我的
-            </Text>
-          </BouncyButton>
-        </RNView>
-      )}
+      {showAndroidBottomBar ? <AndroidFloatingTabBar active="profile" /> : null}
 
       <BottomSheet
         visible={switcherVisible}
@@ -319,19 +289,6 @@ const styles = StyleSheet.create({
   menuLabel: { fontSize: 15, fontWeight: '600' },
   menuSub: { fontSize: 12 },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 48 },
-  bottomBar: {
-    flexDirection: 'row',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 8,
-  },
-  bottomTab: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingVertical: 4,
-  },
-  bottomLabel: { fontSize: 11, fontWeight: '600' },
   sheetBody: { padding: 16, paddingBottom: 28, gap: 10 },
   accountOption: {
     flexDirection: 'row',

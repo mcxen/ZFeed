@@ -11,7 +11,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  Platform,
   View as RNView,
   ScrollView,
   StyleSheet,
@@ -23,6 +22,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
+import {
+  ANDROID_FLOATING_TAB_CLEARANCE,
+  AndroidFloatingTabBar,
+  shouldShowAndroidFloatingTabBar,
+} from '@/components/home/AndroidFloatingTabBar';
 import { GlassTopNavigation } from '@/components/home/GlassTopNavigation';
 import { ActionSheet } from '@/components/overlays/ActionSheet';
 import { PullToRefresh } from '@/components/PullToRefresh';
@@ -120,7 +124,6 @@ export default function HomeReadingScreen() {
   const colorScheme = useColorScheme();
   const colors = useRuntimeThemeColors();
 
-  const visibleTabs = useSettingsStore((state) => state.visibleTabs);
   const defaultTab = useSettingsStore((state) => state.defaultTab);
   const homeFeedSort = useSettingsStore((state) => state.homeFeedSort);
   const updateSettings = useSettingsStore((state) => state.updateSettings);
@@ -207,9 +210,13 @@ export default function HomeReadingScreen() {
   const topOffset = useSharedValue(0);
   const bottomOffset = useSharedValue(0);
 
-  const showAndroidBottomBar = Platform.OS !== 'ios' || !useNativeIOSBottomTabs;
+  const showAndroidBottomBar = shouldShowAndroidFloatingTabBar(
+    useNativeIOSBottomTabs,
+  );
   const topNavHeight = insets.top + 52;
-  const bottomBarHeight = showAndroidBottomBar ? insets.bottom + 62 : 0;
+  const bottomBarHeight = showAndroidBottomBar
+    ? insets.bottom + ANDROID_FLOATING_TAB_CLEARANCE
+    : 0;
 
   const chromeScrollHandler = useCollapsibleChromeScroll({
     enabled: true,
@@ -463,7 +470,10 @@ export default function HomeReadingScreen() {
                   contentContainerStyle={{
                     paddingTop: insets.top + 60,
                     paddingBottom:
-                      insets.bottom + (showAndroidBottomBar ? 92 : 32),
+                      insets.bottom +
+                      (showAndroidBottomBar
+                        ? ANDROID_FLOATING_TAB_CLEARANCE
+                        : 32),
                     flexGrow: items.length === 0 ? 1 : undefined,
                   }}
                   ListHeaderComponent={
@@ -561,56 +571,9 @@ export default function HomeReadingScreen() {
         })}
       </ScrollView>
 
-      {showAndroidBottomBar && (
-        <Animated.View
-          style={[
-            styles.bottomBar,
-            bottomAnimStyle,
-            {
-              backgroundColor: colors.backgroundSecondary,
-              borderTopColor: colors.divider,
-              paddingBottom: Math.max(insets.bottom, 8),
-            },
-          ]}
-        >
-          <BouncyButton onPress={() => {}} style={styles.bottomTab}>
-            <Ionicons name="newspaper" size={20} color={colors.primary} />
-            <Text style={[styles.bottomLabel, { color: colors.primary }]}>
-              阅读
-            </Text>
-          </BouncyButton>
-          {visibleTabs.includes('subscriptions') && (
-            <BouncyButton
-              onPress={() => router.replace('/(tabs)/subscriptions' as Href)}
-              style={styles.bottomTab}
-            >
-              <Ionicons
-                name="radio-outline"
-                size={20}
-                color={colors.textSecondary}
-              />
-              <Text
-                style={[styles.bottomLabel, { color: colors.textSecondary }]}
-              >
-                订阅
-              </Text>
-            </BouncyButton>
-          )}
-          <BouncyButton
-            onPress={() => router.replace('/(tabs)/profile' as Href)}
-            style={styles.bottomTab}
-          >
-            <Ionicons
-              name="person-outline"
-              size={20}
-              color={colors.textSecondary}
-            />
-            <Text style={[styles.bottomLabel, { color: colors.textSecondary }]}>
-              我的
-            </Text>
-          </BouncyButton>
-        </Animated.View>
-      )}
+      {showAndroidBottomBar ? (
+        <AndroidFloatingTabBar active="index" style={bottomAnimStyle} />
+      ) : null}
 
       <ActionSheet
         visible={moreVisible}
@@ -757,21 +720,4 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 18,
   },
-  bottomBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 8,
-  },
-  bottomTab: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingVertical: 4,
-  },
-  bottomLabel: { fontSize: 11, fontWeight: '600' },
 });

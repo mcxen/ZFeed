@@ -18,6 +18,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
+import {
+  ANDROID_FLOATING_TAB_CLEARANCE,
+  AndroidFloatingTabBar,
+  shouldShowAndroidFloatingTabBar,
+} from '@/components/home/AndroidFloatingTabBar';
 import { ActionSheet } from '@/components/overlays/ActionSheet';
 import { BottomSheet } from '@/components/overlays/BottomSheet';
 import { SheetScrollView } from '@/components/overlays/SheetScrollView';
@@ -67,6 +72,12 @@ export default function SubscriptionsScreen() {
 
   const rsshubInstanceUrl = useSettingsStore(
     (state) => state.rsshubInstanceUrl,
+  );
+  const useNativeIOSBottomTabs = useSettingsStore(
+    (state) => state.useNativeIOSBottomTabs,
+  );
+  const showAndroidBottomBar = shouldShowAndroidFloatingTabBar(
+    useNativeIOSBottomTabs,
   );
 
   const [feeds, setFeeds] = useState<RssFeed[]>([]);
@@ -259,7 +270,9 @@ export default function SubscriptionsScreen() {
           <ScrollView
             contentContainerStyle={{
               paddingTop: 12,
-              paddingBottom: insets.bottom + 100,
+              paddingBottom:
+                insets.bottom +
+                (showAndroidBottomBar ? ANDROID_FLOATING_TAB_CLEARANCE : 24),
             }}
           >
             <RNView style={[styles.sourceCard, { backgroundColor: cardColor }]}>
@@ -637,6 +650,9 @@ export default function SubscriptionsScreen() {
             : []
         }
       />
+      {showAndroidBottomBar ? (
+        <AndroidFloatingTabBar active="subscriptions" />
+      ) : null}
     </RNView>
   );
 }
