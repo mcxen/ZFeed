@@ -14,7 +14,6 @@ import {
   View as RNView,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
 } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -33,6 +32,7 @@ import { PullToRefresh } from '@/components/PullToRefresh';
 import { RssArticleCard } from '@/components/RssArticleCard';
 import { Text, useRuntimeThemeColors } from '@/components/Themed';
 import { useColorScheme } from '@/components/useColorScheme';
+import { usePaneDimensions } from '@/features/adaptive-layout/PaneContext';
 import { useCollapsibleChromeScroll } from '@/hooks/useCollapsibleChromeScroll';
 import { openArticleReader } from '@/rss/openArticle';
 import {
@@ -120,7 +120,9 @@ export default function HomeReadingScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  // 宽屏双栏必须用左栏宽度，不能用窗口宽度，否则分页页会把列表撑满整屏。
+  const { width: paneWidth } = usePaneDimensions();
+  const width = Math.max(1, paneWidth);
   const colorScheme = useColorScheme();
   const colors = useRuntimeThemeColors();
 
@@ -206,6 +208,8 @@ export default function HomeReadingScreen() {
 
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const didAutoRefreshRef = useRef(false);
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
   const scrollX = useSharedValue(initialTabIndex);
   const topOffset = useSharedValue(0);
   const bottomOffset = useSharedValue(0);
@@ -376,6 +380,13 @@ export default function HomeReadingScreen() {
     pagerRef.current?.scrollTo({ x: index * width, animated: true });
   };
 
+  useEffect(() => {
+    pagerRef.current?.scrollTo({
+      x: currentPageRef.current * width,
+      animated: false,
+    });
+  }, [width]);
+
   const handlePagerScroll = (
     event: NativeSyntheticEvent<NativeScrollEvent>,
   ) => {
@@ -417,7 +428,12 @@ export default function HomeReadingScreen() {
   };
 
   return (
-    <RNView style={[styles.container, { backgroundColor: colors.background }]}>
+    <RNView
+      style={[
+        styles.container,
+        { backgroundColor: colors.background, overflow: 'hidden' },
+      ]}
+    >
       <Stack.Screen options={{ headerShown: false }} />
 
       <GlassTopNavigation
