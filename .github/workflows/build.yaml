@@ -68,8 +68,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run checks
-        run: npm run check
+      # Full gate already runs on push via ci.yml; keep a lean gate here for dispatch.
+      - name: Typecheck
+        run: npm run typecheck
 
   build-android:
     name: Build Android APKs

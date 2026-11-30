@@ -204,7 +204,6 @@ jobs:
           echo "archive=${RUNNER_TEMP}/android-apks.tar.gz" >> "$GITHUB_OUTPUT"
           echo "directory=${RUNNER_TEMP}/android-apks" >> "$GITHUB_OUTPUT"
 
-
       - name: Build APKs
         run: |
           unset SENTRY_RELEASE SENTRY_DIST
@@ -281,7 +280,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-
 
       - name: Expo prebuild iOS
         run: npx expo prebuild --platform ios --no-install
