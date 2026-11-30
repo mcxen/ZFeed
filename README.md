@@ -1,7 +1,7 @@
 # 📡 知新 (ZFeed)
 
 [![CI](https://github.com/mcxen/ZFeed/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mcxen/ZFeed/actions/workflows/ci.yml)
-[![版本](https://img.shields.io/badge/version-v0.1.0-blue)](./package.json)
+[![版本](https://img.shields.io/badge/version-v0.0.2-blue)](./package.json)
 ![平台](https://img.shields.io/badge/platform-Android%20%7C%20iOS-brightgreen)
 [![许可证](https://img.shields.io/badge/license-GPL--3.0-blue)](./LICENSE)
 
@@ -65,13 +65,15 @@ npm run ios
 bash scripts/build-unsigned-ipa.sh
 ```
 
-将在根目录生成 `zfeed-v0.1.0-unsigned.ipa`，可用于 SideStore / AltStore Classic 或本地自签安装。
+将在根目录生成 `zfeed-v<version>-unsigned.ipa`，可用于 SideStore / AltStore Classic 或本地自签安装。
 
 4. **提交前全量质量检查**
 
 ```bash
 npm run check
 ```
+
+正式发版（tag + APK/IPA）见 [`docs/RELEASING.md`](./docs/RELEASING.md)。
 
 ## 📄 开源协议
 

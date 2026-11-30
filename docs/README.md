@@ -11,14 +11,9 @@
 
 ## 专项参考
 
-- [账号保存与恢复](./AUTH_STORAGE.md)、[统计与错误上报](./TELEMETRY.md)
+- [Inoreader Cookie 路径](./INOREADER_COOKIE.md)、[RSSHub](./RSSHUB.md)
+- [账号保存与恢复](./AUTH_STORAGE.md)、[统计与错误上报](./TELEMETRY.md)（默认关闭）
 - [主题定制](./THEME_CUSTOMIZATION.md)、[设计 Token](./DESIGN_TOKENS.md)
-- [知乎 App API](./ZHIHU_APP_API.md)、[结构化正文接口](./ZHIHU_NEXT_RENDER.md)
-- [富文本](../src/features/rich-content/README.md)、[发布编辑器](../src/features/publishing/README.md)
+- [富文本](../src/features/rich-content/README.md)
 
-## 历史与研究
-
-- [早期开发随笔](./suisuinian.md)
-- [Windows Android 抓包记录](./Windows_Android_App_Sniffing.md)
-- 代码审查：[2026-10-01](./CODE_REVIEW_2026-10-01.md)、[2026-09-22](./CODE_REVIEW_2026-09-22.md)、[2026-09-05](./CODE_REVIEW_2026-09-05.md)、[2026-08-31](./CODE_REVIEW_2026-08-31.md)
-- [2026-10-01 依赖评估](./DEPENDENCY_REVIEW_2026-10-01.md)
+上游知乎接口、抓包与历史审查记录仍在本目录，日常发版不必查阅。
