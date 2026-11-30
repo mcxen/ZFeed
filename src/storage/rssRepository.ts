@@ -1,4 +1,5 @@
-import { CURATED_FEED_PRESETS } from '@/rss/defaultFeeds';
+import type { CuratedFeedPreset } from '@/rss/defaultFeeds';
+import { resolveCuratedFeedUrl } from '@/rss/defaultFeeds';
 import { buildFeedId } from '@/rss/parser';
 import type {
   ArticleListFilter,
@@ -124,41 +125,60 @@ function startOfLocalDayMs(now = Date.now()): number {
 }
 
 export class RssRepository {
-  async ensureLocalDefaultFeeds(accountId: string): Promise<boolean> {
+  /** 本地账号是否尚未完成兴趣引导（无订阅且未标记完成）。 */
+  async needsLocalFeedOnboarding(accountId: string): Promise<boolean> {
     return localDatabase.run(async (db) => {
       const meta = await db.getFirstAsync<{ initialized_defaults: number }>(
         'SELECT initialized_defaults FROM rss_account_meta WHERE account_id = ?',
         [accountId],
       );
       if (meta?.initialized_defaults === 1) return false;
-
       const existingCount = await db.getFirstAsync<{ count: number }>(
         'SELECT COUNT(*) AS count FROM rss_feeds WHERE account_id = ?',
         [accountId],
       );
+      return (existingCount?.count ?? 0) === 0;
+    });
+  }
+
+  /**
+   * 兼容旧调用：不再自动灌入默认源。
+   * 返回 true 表示仍需引导用户完成兴趣选择。
+   */
+  async ensureLocalDefaultFeeds(accountId: string): Promise<boolean> {
+    return this.needsLocalFeedOnboarding(accountId);
+  }
+
+  /** 按用户选择的精选源批量写入，并标记引导完成。 */
+  async completeLocalFeedOnboarding(
+    accountId: string,
+    presets: readonly CuratedFeedPreset[],
+    rsshubInstance?: string | null,
+  ): Promise<number> {
+    return localDatabase.run(async (db) => {
       const now = Date.now();
+      let inserted = 0;
       await db.withTransactionAsync(async () => {
-        if ((existingCount?.count ?? 0) === 0) {
-          for (const preset of CURATED_FEED_PRESETS.filter(
-            (item) => item.initialDefault,
-          )) {
-            const feedId = buildFeedId(preset.url);
-            await db.runAsync(
-              `INSERT OR IGNORE INTO rss_feeds (
-                account_id, id, url, site_url, title, description, folder_name, created_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                accountId,
-                feedId,
-                preset.url,
-                preset.siteUrl,
-                preset.title,
-                preset.description,
-                preset.folderName,
-                now,
-              ],
-            );
-          }
+        for (const preset of presets) {
+          const url = resolveCuratedFeedUrl(preset, rsshubInstance);
+          if (!url) continue;
+          const feedId = buildFeedId(url);
+          const result = await db.runAsync(
+            `INSERT OR IGNORE INTO rss_feeds (
+              account_id, id, url, site_url, title, description, folder_name, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              accountId,
+              feedId,
+              url,
+              preset.siteUrl,
+              preset.title,
+              preset.description,
+              preset.folderName,
+              now,
+            ],
+          );
+          if ((result.changes ?? 0) > 0) inserted += 1;
         }
         await db.runAsync(
           `INSERT INTO rss_account_meta (account_id, initialized_defaults, updated_at)
@@ -169,8 +189,13 @@ export class RssRepository {
           [accountId, now],
         );
       });
-      return true;
+      return inserted;
     });
+  }
+
+  /** 跳过引导（不添加源），仅标记完成。 */
+  async skipLocalFeedOnboarding(accountId: string): Promise<void> {
+    await this.completeLocalFeedOnboarding(accountId, []);
   }
 
   async listFeeds(accountId: string): Promise<RssFeed[]> {

@@ -80,7 +80,7 @@ export default function SourcesScreen() {
   const handleSelectAccount = async (account: SourceAccount) => {
     setActiveAccount(account.id);
     if (account.type === 'local') {
-      await rssRepository.ensureLocalDefaultFeeds(account.id);
+      // 本地默认源改由兴趣引导完成，这里不再自动灌入。
     }
     showToast(`已切换数据源：${account.name}`);
     void refreshStats();

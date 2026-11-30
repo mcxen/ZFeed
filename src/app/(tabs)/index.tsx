@@ -228,7 +228,13 @@ export default function HomeReadingScreen() {
 
   const loadAllTabs = useCallback(async () => {
     if (activeAccount?.type === 'local') {
-      await rssRepository.ensureLocalDefaultFeeds(activeAccount.id);
+      const needsOnboarding = await rssRepository.needsLocalFeedOnboarding(
+        activeAccount.id,
+      );
+      if (needsOnboarding) {
+        router.push('/onboarding/feeds' as Href);
+        return;
+      }
     }
     const [all, unread, today, starred] = await Promise.all([
       rssRepository.queryArticles({
@@ -259,7 +265,7 @@ export default function HomeReadingScreen() {
       today,
       starred,
     });
-  }, [activeAccount?.id, activeAccount?.type, activeAccountId]);
+  }, [activeAccount?.id, activeAccount?.type, activeAccountId, router]);
 
   useFocusEffect(
     useCallback(() => {

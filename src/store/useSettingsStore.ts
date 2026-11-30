@@ -246,6 +246,8 @@ export interface AppSettings {
   filterKeepStarred: boolean;
   /** 首页推荐流排序：时间 / 未读优先 / 随机。 */
   homeFeedSort: 'time' | 'unreadFirst' | 'random';
+  /** RSSHub 实例根地址，默认官方 https://rsshub.app */
+  rsshubInstanceUrl: string;
 }
 interface SettingsState extends AppSettings {
   updateSettings: (settings: Partial<AppSettings>) => void;
@@ -291,6 +293,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   filterBlockEmptyBody: false,
   filterKeepStarred: true,
   homeFeedSort: 'random',
+  rsshubInstanceUrl: 'https://rsshub.app',
 };
 
 export const useSettingsStore = create<SettingsState>()(
@@ -420,6 +423,16 @@ export const useSettingsStore = create<SettingsState>()(
           ) {
             nextSettings.homeFeedSort = 'random';
           }
+          if (
+            typeof nextSettings.rsshubInstanceUrl !== 'string' ||
+            !/^https?:\/\//i.test(nextSettings.rsshubInstanceUrl.trim())
+          ) {
+            nextSettings.rsshubInstanceUrl = 'https://rsshub.app';
+          } else {
+            nextSettings.rsshubInstanceUrl = nextSettings.rsshubInstanceUrl
+              .trim()
+              .replace(/\/+$/, '');
+          }
           return nextSettings;
         }),
       resetSettings: () => set(DEFAULT_SETTINGS),
@@ -427,7 +440,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'zfeed-settings-storage',
       storage: createJSONStorage(() => settingsStorage),
-      version: 28,
+      version: 29,
       onRehydrateStorage: () => () => useInitialSettingsReady.setState(true),
       migrate: (rawPersistedState: unknown, version: number) => {
         const persistedState =
@@ -506,6 +519,18 @@ export const useSettingsStore = create<SettingsState>()(
           persistedState.homeFeedSort !== 'random'
         ) {
           persistedState.homeFeedSort = 'random';
+        }
+        if (
+          typeof persistedState.rsshubInstanceUrl !== 'string' ||
+          !/^https?:\/\//i.test(String(persistedState.rsshubInstanceUrl).trim())
+        ) {
+          persistedState.rsshubInstanceUrl = 'https://rsshub.app';
+        } else {
+          persistedState.rsshubInstanceUrl = String(
+            persistedState.rsshubInstanceUrl,
+          )
+            .trim()
+            .replace(/\/+$/, '');
         }
         if (
           typeof persistedState.defaultTab !== 'string' ||

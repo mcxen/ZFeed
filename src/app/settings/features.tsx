@@ -1,6 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useRouter } from 'expo-router';
-import { View as RNView, ScrollView, StyleSheet } from 'react-native';
+import {
+  View as RNView,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
 import { Section, SettingItem, SettingOptions } from '@/components/SettingItem';
@@ -8,9 +13,15 @@ import { Text, useThemeColor } from '@/components/Themed';
 import { ThemedSwitch } from '@/components/ThemedSwitch';
 import { useColorScheme } from '@/components/useColorScheme';
 import {
+  DEFAULT_RSSHUB_INSTANCE,
+  normalizeRsshubInstance,
+  PUBLIC_RSSHUB_INSTANCES,
+} from '@/rss/rsshub';
+import {
   type DoubleTapAction,
   useSettingsStore,
 } from '@/store/useSettingsStore';
+import { showToast } from '@/utils/toast';
 
 const DOUBLE_TAP_ACTIONS: { value: DoubleTapAction; label: string }[] = [
   { value: 'off', label: '关闭' },
@@ -31,12 +42,17 @@ export default function FeatureSettings() {
   const colorScheme = useColorScheme() ?? 'light';
   const canvasColor = useThemeColor({}, 'background');
   const mutedColor = useThemeColor({}, 'textSecondary');
+  const controlBg = useThemeColor({}, 'controlBackground');
+  const borderColor = useThemeColor({}, 'controlBorder');
+  const textColor = useThemeColor({}, 'text');
+  const primaryColor = useThemeColor({}, 'primary');
   const {
     enableBrowseHistory,
     autoMarkReadOnOpen,
     autoRefreshOnLaunch,
     articleRetentionDays,
     doubleTapAction,
+    rsshubInstanceUrl,
     updateSettings,
   } = useSettingsStore();
 
@@ -50,11 +66,12 @@ export default function FeatureSettings() {
           styles.content,
           { paddingBottom: insets.bottom + 40 },
         ]}
+        keyboardShouldPersistTaps="handled"
       >
         <RNView style={styles.intro}>
           <Text style={styles.introTitle}>定制你的 RSS 阅读流程</Text>
           <Text type="secondary" style={styles.introBody}>
-            控制已读状态同步、启动自动抓取、离线保留周期与正文手势动作。
+            控制已读同步、启动抓取、离线保留、RSSHub 实例与正文手势。
           </Text>
         </RNView>
 
@@ -111,6 +128,70 @@ export default function FeatureSettings() {
           </SettingItem>
         </Section>
 
+        <Section title="RSSHub" colorScheme={colorScheme}>
+          <RNView style={styles.rsshubBlock}>
+            <Text style={styles.sheetLabel}>实例地址</Text>
+            <TextInput
+              value={rsshubInstanceUrl}
+              onChangeText={(value) =>
+                updateSettings({ rsshubInstanceUrl: value.trim() })
+              }
+              onBlur={() =>
+                updateSettings({
+                  rsshubInstanceUrl: normalizeRsshubInstance(rsshubInstanceUrl),
+                })
+              }
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              placeholder={DEFAULT_RSSHUB_INSTANCE}
+              placeholderTextColor={mutedColor}
+              style={[
+                styles.sheetInput,
+                { color: textColor, backgroundColor: controlBg, borderColor },
+              ]}
+            />
+            <Text type="secondary" style={styles.hint}>
+              订阅 `/zhihu/hotlist` 这类路由时会拼到此实例。公共实例见
+              docs.rsshub.app。
+            </Text>
+            <RNView style={styles.chipRow}>
+              {PUBLIC_RSSHUB_INSTANCES.slice(0, 4).map((item) => (
+                <BouncyButton
+                  key={item.url}
+                  onPress={() => {
+                    updateSettings({ rsshubInstanceUrl: item.url });
+                    showToast(`已切换到 ${item.label}`);
+                  }}
+                  style={[
+                    styles.chip,
+                    {
+                      borderColor:
+                        normalizeRsshubInstance(rsshubInstanceUrl) === item.url
+                          ? primaryColor
+                          : borderColor,
+                      backgroundColor: controlBg,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color:
+                        normalizeRsshubInstance(rsshubInstanceUrl) === item.url
+                          ? primaryColor
+                          : textColor,
+                      fontWeight: '600',
+                    }}
+                  >
+                    {item.label}
+                  </Text>
+                </BouncyButton>
+              ))}
+            </RNView>
+          </RNView>
+        </Section>
+
         <Section title="阅读器交互" colorScheme={colorScheme}>
           <BouncyButton
             onPress={() => router.push('/settings/appearance')}
@@ -148,4 +229,21 @@ const styles = StyleSheet.create({
   intro: { paddingHorizontal: 16, paddingBottom: 14 },
   introTitle: { fontSize: 16, fontWeight: '600', marginBottom: 6 },
   introBody: { fontSize: 13, lineHeight: 20 },
+  rsshubBlock: { paddingHorizontal: 16, paddingBottom: 14, gap: 8 },
+  sheetLabel: { fontSize: 13, fontWeight: '600' },
+  sheetInput: {
+    height: 42,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    fontSize: 14,
+  },
+  hint: { fontSize: 12, lineHeight: 18 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
 });

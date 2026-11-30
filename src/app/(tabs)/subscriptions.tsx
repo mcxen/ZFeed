@@ -26,9 +26,10 @@ import { Section } from '@/components/SettingItem';
 import { Text, useThemeColor } from '@/components/Themed';
 import { UnreadBadge } from '@/components/UnreadBadge';
 import { useColorScheme } from '@/components/useColorScheme';
-import { CURATED_FEED_PRESETS } from '@/rss/defaultFeeds';
+import { searchCuratedFeeds } from '@/rss/defaultFeeds';
 import { normalizeFeedUrl, resolveSafeHttpUrl } from '@/rss/parser';
 import { getSourceProvider } from '@/rss/providers/registry';
+import { normalizeRsshubInstance, resolveUserFeedInput } from '@/rss/rsshub';
 import {
   markFeedOrAllRead,
   subscribeFeed,
@@ -37,6 +38,7 @@ import {
   unsubscribeFeed,
 } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import { useSourceStore } from '@/store/useSourceStore';
 import type { RssFeed } from '@/types/rss';
 import { formatRelativeTime } from '@/utils/date';
@@ -63,22 +65,33 @@ export default function SubscriptionsScreen() {
   const activeAccount =
     accounts.find((item) => item.id === activeAccountId) ?? accounts[0];
 
+  const rsshubInstanceUrl = useSettingsStore(
+    (state) => state.rsshubInstanceUrl,
+  );
+
   const [feeds, setFeeds] = useState<RssFeed[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [addVisible, setAddVisible] = useState(false);
   const [presetsVisible, setPresetsVisible] = useState(false);
   const [feedUrlInput, setFeedUrlInput] = useState('');
   const [folderInput, setFolderInput] = useState('常规订阅');
+  const [presetQuery, setPresetQuery] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [menuFeed, setMenuFeed] = useState<RssFeed | null>(null);
 
   const loadFeeds = useCallback(async () => {
     if (activeAccount?.type === 'local') {
-      await rssRepository.ensureLocalDefaultFeeds(activeAccount.id);
+      const needsOnboarding = await rssRepository.needsLocalFeedOnboarding(
+        activeAccount.id,
+      );
+      if (needsOnboarding) {
+        router.push('/onboarding/feeds' as Href);
+        return;
+      }
     }
     const items = await rssRepository.listFeeds(activeAccountId);
     setFeeds(items);
-  }, [activeAccount?.id, activeAccount?.type, activeAccountId]);
+  }, [activeAccount?.id, activeAccount?.type, activeAccountId, router]);
 
   useFocusEffect(
     useCallback(() => {
@@ -118,17 +131,23 @@ export default function SubscriptionsScreen() {
 
   const handleSubscribe = async (url: string, folder?: string) => {
     if (submitting) return;
+    const resolved = resolveUserFeedInput(url, rsshubInstanceUrl);
+    if (!resolved) {
+      showToast('请输入有效的 RSS 链接或 RSSHub 路由（如 /zhihu/hotlist）');
+      return;
+    }
     setSubmitting(true);
     try {
       const feed = await subscribeFeed(
         {
-          url,
+          url: resolved,
           folderName: folder?.trim() || '常规订阅',
         },
         activeAccountId,
       );
       await loadFeeds();
       setAddVisible(false);
+      setPresetsVisible(false);
       setFeedUrlInput('');
       showToast(`已订阅「${feed.title}」`);
     } catch (error) {
@@ -139,6 +158,11 @@ export default function SubscriptionsScreen() {
       setSubmitting(false);
     }
   };
+
+  const curatedResults = useMemo(
+    () => searchCuratedFeeds(presetQuery, rsshubInstanceUrl),
+    [presetQuery, rsshubInstanceUrl],
+  );
 
   const handleDeleteFeed = (feed: RssFeed) => {
     Alert.alert(
@@ -309,9 +333,20 @@ export default function SubscriptionsScreen() {
                 <Ionicons name="logo-rss" size={40} color={mutedColor} />
                 <Text style={styles.emptyTitle}>还没有任何 RSS 订阅</Text>
                 <Text type="secondary" style={styles.emptySub}>
-                  点击上方「添加链接」输入博客网址或 RSS
-                  地址，支持网页自动嗅探与 OPML 导入。
+                  可打开「精选源库」搜索知乎/B站等 RSSHub 路由，或手动添加链接 /
+                  OPML。本地模式首次也可重新进入兴趣引导。
                 </Text>
+                <BouncyButton
+                  onPress={() => router.push('/onboarding/feeds' as Href)}
+                  style={[
+                    styles.quickBtn,
+                    { backgroundColor: `${primaryColor}16`, marginTop: 8 },
+                  ]}
+                >
+                  <Text style={{ color: primaryColor, fontWeight: '600' }}>
+                    打开兴趣引导
+                  </Text>
+                </BouncyButton>
               </RNView>
             ) : (
               groupedFeeds.map(([folder, folderFeeds]) => (
@@ -404,27 +439,30 @@ export default function SubscriptionsScreen() {
       <BottomSheet
         visible={addVisible}
         onClose={() => setAddVisible(false)}
-        title="添加 RSS 订阅源"
-        subtitle="支持 RSS / Atom / JSON Feed 及网页地址自动发现"
+        title="添加 RSS / RSSHub"
+        subtitle={`支持 RSS 链接、网页发现，或 RSSHub 路由（当前实例 ${normalizeRsshubInstance(rsshubInstanceUrl)}）`}
       >
         <SheetScrollView
           contentContainerStyle={styles.sheetBody}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.sheetLabel}>订阅地址或博客主页 URL</Text>
+          <Text style={styles.sheetLabel}>订阅地址 / RSSHub 路由</Text>
           <TextInput
             value={feedUrlInput}
             onChangeText={setFeedUrlInput}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
-            placeholder="https://example.com/feed.xml"
+            placeholder="https://…/feed.xml 或 /zhihu/hotlist"
             placeholderTextColor={mutedColor}
             style={[
               styles.sheetInput,
               { color: textColor, backgroundColor: controlBg, borderColor },
             ]}
           />
+          <Text type="secondary" style={styles.sheetHint}>
+            以 / 开头会自动拼到 RSSHub 实例。可在设置里更换公共或自建实例。
+          </Text>
 
           <Text style={styles.sheetLabel}>分组名称</Text>
           <TextInput
@@ -464,20 +502,43 @@ export default function SubscriptionsScreen() {
 
       <BottomSheet
         visible={presetsVisible}
-        onClose={() => setPresetsVisible(false)}
-        title="精选中文与技术源推荐"
-        subtitle="点击即可订阅并拉取最新文章"
+        onClose={() => {
+          setPresetsVisible(false);
+          setPresetQuery('');
+        }}
+        title="搜索与管理精选源"
+        subtitle="含普通 RSS 与 RSSHub 热门路由，可按关键词筛选"
       >
-        <SheetScrollView contentContainerStyle={styles.sheetBody}>
-          {CURATED_FEED_PRESETS.map((preset) => {
-            const added = subscribedUrls.has(normalizeFeedUrl(preset.url));
+        <SheetScrollView
+          contentContainerStyle={styles.sheetBody}
+          keyboardShouldPersistTaps="handled"
+        >
+          <TextInput
+            value={presetQuery}
+            onChangeText={setPresetQuery}
+            placeholder="搜索：知乎、B站、GitHub、少数派…"
+            placeholderTextColor={mutedColor}
+            style={[
+              styles.sheetInput,
+              { color: textColor, backgroundColor: controlBg, borderColor },
+            ]}
+          />
+          <Text type="secondary" style={styles.sheetHint}>
+            RSSHub 实例：{normalizeRsshubInstance(rsshubInstanceUrl)}
+          </Text>
+          {curatedResults.map((preset) => {
+            const resolved = preset.resolvedUrl;
+            const added = subscribedUrls.has(normalizeFeedUrl(resolved));
             return (
               <RNView
-                key={preset.url}
+                key={preset.id}
                 style={[styles.presetCard, { backgroundColor: cardColor }]}
               >
                 <RNView style={styles.presetCopy}>
-                  <Text style={styles.presetTitle}>{preset.title}</Text>
+                  <Text style={styles.presetTitle}>
+                    {preset.title}
+                    {preset.kind === 'rsshub' ? ' · RSSHub' : ''}
+                  </Text>
                   <Text type="secondary" style={styles.presetMeta}>
                     {preset.folderName} · {preset.description}
                   </Text>
@@ -485,7 +546,7 @@ export default function SubscriptionsScreen() {
                 <BouncyButton
                   disabled={added || submitting}
                   onPress={() =>
-                    void handleSubscribe(preset.url, preset.folderName)
+                    void handleSubscribe(resolved, preset.folderName)
                   }
                   style={[
                     styles.presetBtn,
@@ -664,6 +725,7 @@ const styles = StyleSheet.create({
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 64 },
   sheetBody: { padding: 16, paddingBottom: 28, gap: 12 },
   sheetLabel: { fontSize: 13, fontWeight: '600' },
+  sheetHint: { fontSize: 12, lineHeight: 18, marginTop: -4 },
   sheetInput: {
     height: 44,
     borderRadius: 10,
