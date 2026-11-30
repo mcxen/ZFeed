@@ -42,7 +42,7 @@ test('defaults to tiqian-super-mini with visual feedback and filtering enabled',
   expect(useSettingsStore.getState().filterBlockSponsored).toBe(false);
   expect(useSettingsStore.getState().filterBlockEmptyBody).toBe(false);
   expect(useSettingsStore.getState().filterRegexPatterns).toEqual([]);
-  expect(useSettingsStore.persist.getOptions().version).toBe(27);
+  expect(useSettingsStore.persist.getOptions().version).toBe(29);
 });
 
 test('allows opting out of segment taps and keeps previous installs enabled', async () => {
@@ -147,7 +147,7 @@ test('retains unrelated settings and the earlier settings migrations', async () 
     lineHeightScale: 1.7,
     primaryColor: '#12abcd',
     localCityName: '上海',
-    visibleTabs: ['unread', 'profile'],
+    visibleTabs: ['recommend', 'unread', 'profile'],
     enablePrivateMessaging: true,
     richContentRenderer: 'webview',
     pressOpacity: 0.82,
@@ -186,7 +186,7 @@ test('hydrates legacy settings and writes back only the new renderer field', asy
       fontSizeScale: 1.3,
       enablePressFeedback: true,
     },
-    version: 27,
+    version: 29,
   });
   expect(JSON.parse(persistedJson).state).not.toHaveProperty('useWebView');
 });
@@ -397,7 +397,7 @@ test('persists and restores sanitized custom regex rules together with a disable
       enableLocalFeedFilter: false,
       filterRegexPatterns: expectedPatterns,
     },
-    version: 27,
+    version: 29,
   });
   useSettingsStore.setState({
     enableLocalFeedFilter: true,

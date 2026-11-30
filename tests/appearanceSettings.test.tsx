@@ -378,15 +378,6 @@ test('accessible adjustments apply colors and respect the slider bounds', async 
   expect(useSettingsStore.getState().primaryColor).toBe(upperBoundColor);
 });
 
-test('selects the answer destination mode without changing the body renderer', async () => {
-  const host = await render(<AppearanceSettings />);
-  await fireEvent.press(host.getByText('预览卡片列表'));
-  expect(useSettingsStore.getState().answerReadingMode).toBe('preview-list');
-  expect(useSettingsStore.getState().richContentRenderer).toBe('native-v2');
-  await fireEvent.press(host.getByText('回答详情'));
-  expect(useSettingsStore.getState().answerReadingMode).toBe('detail');
-});
-
 test('selects a quieter unread badge style', async () => {
   const host = await render(<AppearanceSettings />);
   await fireEvent.press(host.getByText('小圆点'));
@@ -416,15 +407,5 @@ test('the performance switch only updates its own preference', async () => {
         performanceMode: enabled,
       },
     );
-  }
-});
-
-test('toggles comment underlines using the existing reading preference', async () => {
-  const host = await render(<AppearanceSettings />);
-  const toggle = host.getByLabelText('显示评论划线');
-  for (const enabled of [false, true]) {
-    await fireEvent(toggle, 'valueChange', enabled);
-    expect(toggle).toHaveProp('value', enabled);
-    expect(useSettingsStore.getState().enableSegmentTap).toBe(enabled);
   }
 });

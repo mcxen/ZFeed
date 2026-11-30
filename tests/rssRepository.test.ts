@@ -79,17 +79,29 @@ afterAll(async () => {
 });
 
 describe('rssRepository with real SQLite migrations (v1..v5)', () => {
-  test('seeds default curated feeds once per account', async () => {
-    const first = await rssRepository.ensureLocalDefaultFeeds('local-default');
-    const second = await rssRepository.ensureLocalDefaultFeeds('local-default');
-    expect(first).toBe(true);
-    expect(second).toBe(false);
+  test('does not auto-seed feeds until onboarding completes', async () => {
+    expect(await rssRepository.needsLocalFeedOnboarding('local-default')).toBe(
+      true,
+    );
+    expect(await rssRepository.ensureLocalDefaultFeeds('local-default')).toBe(
+      true,
+    );
+    expect(await rssRepository.listFeeds('local-default')).toHaveLength(0);
 
-    const feeds = await rssRepository.listFeeds('local-default');
-    const expectedDefaults = CURATED_FEED_PRESETS.filter(
+    const selected = CURATED_FEED_PRESETS.filter(
       (preset) => preset.initialDefault,
     );
-    expect(feeds).toHaveLength(expectedDefaults.length);
+    const inserted = await rssRepository.completeLocalFeedOnboarding(
+      'local-default',
+      selected,
+    );
+    expect(inserted).toBe(selected.length);
+    expect(await rssRepository.needsLocalFeedOnboarding('local-default')).toBe(
+      false,
+    );
+    expect(await rssRepository.listFeeds('local-default')).toHaveLength(
+      selected.length,
+    );
   });
 
   test('manages feeds, unread counts, metadata propagation, and cascade delete', async () => {
