@@ -19,6 +19,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { usePaneRouter as useRouter } from '@/features/adaptive-layout/usePaneRouter';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useTelemetryStore } from '@/store/useTelemetryStore';
+import { isTelemetryRemoteEnabled } from '@/utils/telemetryRemote';
 
 interface SettingsRouteRowProps {
   description: string;
@@ -137,6 +138,7 @@ function TelemetrySettingRow() {
   const controlBackground = useThemeColor({}, 'controlBackground');
   const enabled = useTelemetryStore((state) => state.enabled);
   const setEnabled = useTelemetryStore((state) => state.setEnabled);
+  const remoteEnabled = isTelemetryRemoteEnabled();
 
   return (
     <RNView style={styles.telemetryRow}>
@@ -148,10 +150,16 @@ function TelemetrySettingRow() {
       <RNView style={styles.routeCopy}>
         <Text style={styles.routeLabel}>分享数据</Text>
         <Text type="secondary" style={styles.routeDescription}>
-          App崩溃报告 & 匿名统计
+          {remoteEnabled
+            ? 'App崩溃报告 & 匿名统计'
+            : '本构建已关闭远程遥测（Sentry / Analytics）'}
         </Text>
       </RNView>
-      <ThemedSwitch value={enabled} onValueChange={setEnabled} />
+      <ThemedSwitch
+        value={remoteEnabled ? enabled : false}
+        disabled={!remoteEnabled}
+        onValueChange={setEnabled}
+      />
     </RNView>
   );
 }

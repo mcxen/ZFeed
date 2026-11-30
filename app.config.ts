@@ -136,15 +136,21 @@ function configurePlugins(
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const baseConfig = config as ExpoConfig;
+  // ZFeed 默认关闭远程遥测；仅显式打开 EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED 时才装配。
+  const telemetryRemoteEnabled =
+    process.env.EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED === 'true';
   const firebaseAnalyticsEnabled =
+    telemetryRemoteEnabled &&
     process.env.EXPO_PUBLIC_FIREBASE_ANALYTICS_ENABLED === 'true';
-  const androidGoogleServicesFile = existingPath(
-    process.env.GOOGLE_SERVICES_JSON,
-  );
-  const iosGoogleServicesFile = existingPath(
-    process.env.GOOGLE_SERVICE_INFO_PLIST,
-  );
-  const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN?.trim();
+  const androidGoogleServicesFile = firebaseAnalyticsEnabled
+    ? existingPath(process.env.GOOGLE_SERVICES_JSON)
+    : undefined;
+  const iosGoogleServicesFile = firebaseAnalyticsEnabled
+    ? existingPath(process.env.GOOGLE_SERVICE_INFO_PLIST)
+    : undefined;
+  const sentryDsn = telemetryRemoteEnabled
+    ? process.env.EXPO_PUBLIC_SENTRY_DSN?.trim()
+    : undefined;
   const sentryOrganization = process.env.SENTRY_ORG?.trim();
   const sentryProject = process.env.SENTRY_PROJECT?.trim();
   const sentryUrl = process.env.SENTRY_URL?.trim();
@@ -179,6 +185,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: {
       ...baseConfig.extra,
       diagnostics: createDiagnosticsManifest(__dirname),
+      telemetryRemoteEnabled,
       firebaseAnalyticsEnabled,
       ...(sentryDsn ? { sentryDsn } : {}),
     },

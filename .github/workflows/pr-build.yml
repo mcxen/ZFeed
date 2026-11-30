@@ -32,8 +32,8 @@ env:
   NODE_VERSION: 24.x
   EAS_CLI_VERSION: 25.3.0
   EAS_PROFILE: preview
-  SENTRY_DISABLE_AUTO_UPLOAD: "false"
-  SENTRY_ALLOW_FAILURE: "false"
+  SENTRY_DISABLE_AUTO_UPLOAD: "true"
+  SENTRY_ALLOW_FAILURE: "true"
 
 jobs:
   setup:
@@ -203,50 +203,22 @@ jobs:
           echo "archive=${RUNNER_TEMP}/android-apks.tar.gz" >> "$GITHUB_OUTPUT"
           echo "directory=${RUNNER_TEMP}/android-apks" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare telemetry config
-        env:
-          FIREBASE_ANDROID_JSON_B64: ${{ secrets.FIREBASE_ANDROID_JSON_B64 }}
-          FIREBASE_IOS_PLIST_B64: ${{ secrets.FIREBASE_IOS_PLIST_B64 }}
-          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      - name: Configure offline release (no telemetry secrets)
         run: |
           set -euo pipefail
-          : "${FIREBASE_ANDROID_JSON_B64:?Missing GitHub Secret FIREBASE_ANDROID_JSON_B64}"
-          : "${FIREBASE_IOS_PLIST_B64:?Missing GitHub Secret FIREBASE_IOS_PLIST_B64}"
-          : "${EXPO_PUBLIC_SENTRY_DSN:?Missing GitHub Secret EXPO_PUBLIC_SENTRY_DSN}"
-          : "${SENTRY_AUTH_TOKEN:?Missing GitHub Secret SENTRY_AUTH_TOKEN}"
-
-          decode_base64_secret() {
-            local secret_name="$1"
-            local encoded="$2"
-            local output_path="$3"
-            encoded="$(printf '%s' "$encoded" | tr -d '[:space:]')"
-            local -a decoder
-            if [[ "${RUNNER_OS:-Linux}" == "macOS" ]]; then
-              decoder=(base64 -D)
-            else
-              decoder=(base64 --decode)
-            fi
-            if ! printf '%s' "$encoded" | "${decoder[@]}" > "$output_path"; then
-              echo "Invalid base64 in GitHub Secret ${secret_name}. Store one-line base64 only, without backticks."
-              exit 1
-            fi
-          }
-
-          decode_base64_secret FIREBASE_ANDROID_JSON_B64 "$FIREBASE_ANDROID_JSON_B64" google-services.json
-          decode_base64_secret FIREBASE_IOS_PLIST_B64 "$FIREBASE_IOS_PLIST_B64" GoogleService-Info.plist
-
           {
-            echo "EXPO_PUBLIC_FIREBASE_ANALYTICS_ENABLED=true"
-            echo "EXPO_PUBLIC_SENTRY_DSN=$EXPO_PUBLIC_SENTRY_DSN"
-            echo "SENTRY_AUTH_TOKEN=$SENTRY_AUTH_TOKEN"
-            echo "GOOGLE_SERVICES_JSON=./google-services.json"
-            echo "GOOGLE_SERVICE_INFO_PLIST=./GoogleService-Info.plist"
+            echo "EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=false"
+            echo "EXPO_PUBLIC_FIREBASE_ANALYTICS_ENABLED=false"
+            echo "SENTRY_DISABLE_AUTO_UPLOAD=true"
+            echo "SENTRY_ALLOW_FAILURE=true"
+            echo "SENTRY_NO_UPLOAD=1"
           } >> "$GITHUB_ENV"
+          echo "Remote telemetry disabled for this build; Firebase/Sentry secrets are not required."
 
       - name: Build APKs
         run: |
-          unset SENTRY_NO_UPLOAD SENTRY_RELEASE SENTRY_DIST
+          unset SENTRY_RELEASE SENTRY_DIST
+          export SENTRY_NO_UPLOAD=1 SENTRY_DISABLE_AUTO_UPLOAD=true SENTRY_ALLOW_FAILURE=true
           eas build --platform android --profile "$EAS_PROFILE" --local --non-interactive --output="${{ steps.android-artifact.outputs.archive }}"
 
       - name: Extract, verify and name APKs
@@ -329,46 +301,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Prepare telemetry config
-        env:
-          FIREBASE_ANDROID_JSON_B64: ${{ secrets.FIREBASE_ANDROID_JSON_B64 }}
-          FIREBASE_IOS_PLIST_B64: ${{ secrets.FIREBASE_IOS_PLIST_B64 }}
-          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      - name: Configure offline release (no telemetry secrets)
         run: |
           set -euo pipefail
-          : "${FIREBASE_ANDROID_JSON_B64:?Missing GitHub Secret FIREBASE_ANDROID_JSON_B64}"
-          : "${FIREBASE_IOS_PLIST_B64:?Missing GitHub Secret FIREBASE_IOS_PLIST_B64}"
-          : "${EXPO_PUBLIC_SENTRY_DSN:?Missing GitHub Secret EXPO_PUBLIC_SENTRY_DSN}"
-          : "${SENTRY_AUTH_TOKEN:?Missing GitHub Secret SENTRY_AUTH_TOKEN}"
-
-          decode_base64_secret() {
-            local secret_name="$1"
-            local encoded="$2"
-            local output_path="$3"
-            encoded="$(printf '%s' "$encoded" | tr -d '[:space:]')"
-            local -a decoder
-            if [[ "${RUNNER_OS:-Linux}" == "macOS" ]]; then
-              decoder=(base64 -D)
-            else
-              decoder=(base64 --decode)
-            fi
-            if ! printf '%s' "$encoded" | "${decoder[@]}" > "$output_path"; then
-              echo "Invalid base64 in GitHub Secret ${secret_name}. Store one-line base64 only, without backticks."
-              exit 1
-            fi
-          }
-
-          decode_base64_secret FIREBASE_ANDROID_JSON_B64 "$FIREBASE_ANDROID_JSON_B64" google-services.json
-          decode_base64_secret FIREBASE_IOS_PLIST_B64 "$FIREBASE_IOS_PLIST_B64" GoogleService-Info.plist
-
           {
-            echo "EXPO_PUBLIC_FIREBASE_ANALYTICS_ENABLED=true"
-            echo "EXPO_PUBLIC_SENTRY_DSN=$EXPO_PUBLIC_SENTRY_DSN"
-            echo "SENTRY_AUTH_TOKEN=$SENTRY_AUTH_TOKEN"
-            echo "GOOGLE_SERVICES_JSON=./google-services.json"
-            echo "GOOGLE_SERVICE_INFO_PLIST=./GoogleService-Info.plist"
+            echo "EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=false"
+            echo "EXPO_PUBLIC_FIREBASE_ANALYTICS_ENABLED=false"
+            echo "SENTRY_DISABLE_AUTO_UPLOAD=true"
+            echo "SENTRY_ALLOW_FAILURE=true"
+            echo "SENTRY_NO_UPLOAD=1"
           } >> "$GITHUB_ENV"
+          echo "Remote telemetry disabled for this build; Firebase/Sentry secrets are not required."
 
       - name: Expo prebuild iOS
         run: npx expo prebuild --platform ios --no-install
@@ -380,7 +323,8 @@ jobs:
 
       - name: Build unsigned iOS app
         run: |
-          unset SENTRY_NO_UPLOAD SENTRY_RELEASE SENTRY_DIST
+          unset SENTRY_RELEASE SENTRY_DIST
+          export SENTRY_NO_UPLOAD=1 SENTRY_DISABLE_AUTO_UPLOAD=true SENTRY_ALLOW_FAILURE=true
           cd ios
           echo "export NODE_BINARY=$(which node)" > .xcode.env.local
 

@@ -16,10 +16,13 @@ import { classifyDiagnosticMessage } from './errorDiagnostics';
 import { loadFirebaseAnalytics } from './firebaseAnalytics';
 import { classifyNetworkError } from './networkFailure';
 import { getTelemetryBuildContext } from './telemetryBuildContext';
+import { isTelemetryRemoteEnabled } from './telemetryRemote';
 import {
   getSentryBuildIdentity,
   sanitizeSentryEvent,
 } from './telemetrySanitizer';
+
+export { isTelemetryRemoteEnabled } from './telemetryRemote';
 
 interface AppExtra {
   firebaseAnalyticsEnabled?: unknown;
@@ -139,7 +142,7 @@ function sanitizeTelemetryEvent<T extends Sentry.Event>(
 }
 
 function initializeSentry() {
-  if (!sentryDsn || sentryInitialized) return;
+  if (!isTelemetryRemoteEnabled() || !sentryDsn || sentryInitialized) return;
 
   Sentry.init({
     dsn: sentryDsn,
@@ -187,7 +190,7 @@ function initializeSentry() {
 }
 
 async function getFirebaseAnalytics(): Promise<Analytics | null> {
-  if (!firebaseAnalyticsConfigured) return null;
+  if (!isTelemetryRemoteEnabled() || !firebaseAnalyticsConfigured) return null;
   if (firebaseAnalyticsPromise) return firebaseAnalyticsPromise;
 
   firebaseAnalyticsPromise = loadFirebaseAnalytics();
@@ -214,24 +217,26 @@ export function initializeTelemetry() {
 }
 
 export async function setTelemetryEnabled(enabled: boolean): Promise<void> {
+  // 远程遥测关闭时强制保持 opt-out，忽略 UI / 持久化里的开启意图。
+  const nextEnabled = isTelemetryRemoteEnabled() ? enabled : false;
   // An opt-out permanently invalidates pending captures, including those whose
   // asynchronous SDK processors finish only after telemetry is enabled again.
-  if (!enabled) privacyGeneration += 1;
-  telemetryEnabled = enabled;
+  if (!nextEnabled) privacyGeneration += 1;
+  telemetryEnabled = nextEnabled;
   telemetryPreferenceResolved = true;
   telemetryVersion += 1;
 
   // Root rendering can fail before persisted privacy preferences finish loading.
   // Keep only bounded, sanitized in-memory errors until the preference is known.
   const startupReports = pendingStartupReports.splice(0);
-  if (enabled) {
+  if (nextEnabled) {
     for (const report of startupReports) {
       if (report.type === 'error') sendSentryError(report.error);
       else sendSentryEvent(report.event);
     }
   }
 
-  if (!enabled) {
+  if (!nextEnabled) {
     Sentry.setUser(null);
   }
 
@@ -341,6 +346,7 @@ function sendSentryEvent(event: Sentry.Event): void {
 }
 
 export function isTelemetryConfigured(): boolean {
+  if (!isTelemetryRemoteEnabled()) return false;
   return Boolean(sentryDsn || firebaseAnalyticsConfigured);
 }
 

@@ -2,7 +2,7 @@
   "expo": {
     "name": "知新",
     "slug": "ZFeed",
-    "version": "0.1.0",
+    "version": "0.0.1",
     "orientation": "default",
     "icon": "./src/assets/images/icon.png",
     "scheme": "zfeed",
@@ -19,7 +19,7 @@
       }
     },
     "android": {
-      "versionCode": 100,
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./src/assets/images/android-icon-foreground.png",

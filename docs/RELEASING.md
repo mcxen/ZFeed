@@ -7,15 +7,13 @@
 1. 同步修改 `package.json` 和 `app.json` 中的版本号。
 2. 将准备发布的提交推送到 `main`。只有 `build_mode=release` 时才要求从 `main` 运行。
 3. 确认 `v<version>` tag 和同名 GitHub Release 尚不存在；工作流不会覆盖已有版本。
-4. 在仓库 `Settings → Secrets and variables → Actions` 中配置以下 5 个 Secret：
+4. ZFeed 默认 **无遥测打包**：工作流会写入 `EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=false` 并跳过 Sentry 上传，**不再强制** Firebase / Sentry Secret。
 
-   - `EXPO_TOKEN`：Android 本地 EAS Build 使用的 Expo Access Token；
-   - `FIREBASE_ANDROID_JSON_B64`：`google-services.json` 的 base64 内容；
-   - `FIREBASE_IOS_PLIST_B64`：`GoogleService-Info.plist` 的 base64 内容；
-   - `EXPO_PUBLIC_SENTRY_DSN`：Sentry DSN；
-   - `SENTRY_AUTH_TOKEN`：构建时上传 source map 的 Sentry Organization Auth Token。
+   仍建议配置：
 
-Android job 需要全部 5 个 Secret：`EXPO_TOKEN` 加上 4 个 telemetry Secret；iOS job 只需要 4 个 telemetry Secret。由于当前 workflow 总是同时运行两个平台，因此即使只构建临时 artifact、不创建 Release，也要完整配置 5 个 Secret。Firebase 文件和 Token 不应提交到仓库；base64 的生成方式见 [`docs/TELEMETRY.md`](./TELEMETRY.md)。
+   - `EXPO_TOKEN`：Android 本地 EAS Build 使用的 Expo Access Token（Android job 需要）。
+
+   若以后重新打开远程遥测，再按 [`docs/TELEMETRY.md`](./TELEMETRY.md) 配置 Firebase / Sentry 相关 Secret，并设置 `EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=true`。
 
 ## 触发工作流
 

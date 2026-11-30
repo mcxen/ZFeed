@@ -1,14 +1,23 @@
 # 数据统计与错误上报
 
-本项目按 Expo 官方推荐的 React Native Firebase 路径接入 Firebase Analytics：使用 Expo Config Plugin、`expo-dev-client` 和 EAS/本地开发构建。Firebase JS SDK 可以在 Expo Go 中使用，但不支持移动端 Analytics，因此不能用于这里的 Analytics 集成。
+知新 (ZFeed) **默认关闭远程遥测**。`EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED` 未设为 `true` 时：
 
-## 本地启用
+- 不初始化 Sentry，不启用 Firebase Analytics；
+- 设置页「分享数据」开关不可打开；
+- CI / 本地 Release 不依赖 Firebase 或 Sentry Secret，可无遥测打包。
+
+本机脱敏报错日志（设置 → 报错日志）仍可用，且不会自动上传。
+
+需要重新打开远程上报时，按 Expo 官方推荐的 React Native Firebase 路径接入 Analytics（Expo Config Plugin、`expo-dev-client`、EAS/本地开发构建）。Firebase JS SDK 可以在 Expo Go 中使用，但不支持移动端 Analytics，因此不能用于这里的 Analytics 集成。
+
+## 本地启用（可选）
 
 1. 在 Firebase 控制台为当前 Android application ID 和 iOS bundle identifier 注册应用。
 2. 下载 `google-services.json` 和 `GoogleService-Info.plist` 到项目根目录。这两个文件只包含客户端配置，不是服务端密钥；它们已被 `.gitignore` 排除。
 3. 复制 `.env.example` 为 `.env.local`，设置：
 
    ```text
+   EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED=true
    EXPO_PUBLIC_FIREBASE_ANALYTICS_ENABLED=true
    GOOGLE_SERVICES_JSON=./google-services.json
    GOOGLE_SERVICE_INFO_PLIST=./GoogleService-Info.plist

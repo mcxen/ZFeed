@@ -1,3 +1,5 @@
+process.env.EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED = 'true';
+
 import { getAnalytics } from '@react-native-firebase/analytics';
 import * as Sentry from '@sentry/react-native';
 import { AxiosError, AxiosHeaders } from 'axios';
@@ -6,11 +8,10 @@ import {
   recordDiagnosticError,
   recordDiagnosticEvent,
 } from '../src/utils/diagnosticLogs';
-import {
-  captureTelemetryException,
-  logTelemetryEvent,
-  setTelemetryEnabled,
-} from '../src/utils/telemetry';
+
+// Require after enabling remote telemetry so module-level initializeTelemetry can run.
+const { captureTelemetryException, logTelemetryEvent, setTelemetryEnabled } =
+  require('../src/utils/telemetry') as typeof import('../src/utils/telemetry');
 
 jest.mock('expo-constants', () => ({
   __esModule: true,
@@ -79,6 +80,7 @@ function stampAutomaticCapture(
 }
 
 function createIsolatedTelemetry() {
+  process.env.EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED = 'true';
   let telemetry: typeof import('../src/utils/telemetry') | undefined;
   jest.isolateModules(() => {
     telemetry = require('../src/utils/telemetry');

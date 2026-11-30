@@ -16,7 +16,7 @@
 ## 安全与隐私
 
 - Feedly / Inoreader 等数据源的 Access Token、AppKey、网页登录 Cookie（`cookieHeader`）属于敏感凭据，必须独立存入 `SecureStore`（`zfeed-cred-<accountId>`），不得写入 Zustand 元数据持久化文件、日志、Toast 或错误上报；
-- `src/utils/telemetry.ts` 默认关闭隐私上报（`useTelemetryStore` 默认 `enabled: false`），并且仅上报经过白名单脱敏的诊断上下文；
+- 远程遥测默认关闭（`EXPO_PUBLIC_TELEMETRY_REMOTE_ENABLED` 未开启时不初始化 Sentry / Firebase）；`useTelemetryStore` 默认 `enabled: false`，本机诊断日志可留存但不自动上传；
 - 富文本渲染与 OPML/Feed 解析需清洗危险协议（仅允许 `http:` / `https:`）与脚本标签。
 
 ## 质量门禁
