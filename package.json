@@ -1,7 +1,7 @@
 {
   "name": "zfeed",
   "main": "expo-router/entry",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "expo": {
     "autolinking": {
       "nativeModulesDir": "./modules",
