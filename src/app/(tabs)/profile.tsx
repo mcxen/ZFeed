@@ -16,7 +16,7 @@ import { Section } from '@/components/SettingItem';
 import { Text, useThemeColor } from '@/components/Themed';
 import { useColorScheme } from '@/components/useColorScheme';
 import { getSourceProvider } from '@/rss/providers/registry';
-import { syncActiveSource } from '@/rss/service';
+import { syncActiveSource, USER_FEED_SYNC_OPTIONS } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useSourceStore } from '@/store/useSourceStore';
@@ -79,7 +79,10 @@ export default function ProfileScreen() {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      const result = await syncActiveSource(activeAccountId);
+      const result = await syncActiveSource(
+        activeAccountId,
+        USER_FEED_SYNC_OPTIONS,
+      );
       await loadStats();
       showToast(`已同步：新增 ${result.addedOrUpdatedArticles} 篇文章`);
     } catch (error) {

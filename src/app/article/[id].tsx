@@ -38,6 +38,10 @@ import { contentExportHref } from '@/features/content-export/entry';
 import { ZhihuContent } from '@/features/rich-content';
 import { useDoubleTapAction } from '@/hooks/useDoubleTapAction';
 import { useReadingProgress } from '@/hooks/useReadingProgress';
+import {
+  computeVolumeScrollOffset,
+  useVolumeKeyScroll,
+} from '@/hooks/useVolumeKeyScroll';
 import { plainTextToHtml, resolveSafeHttpUrl } from '@/rss/parser';
 import { toggleArticleReadState, toggleArticleStarState } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
@@ -70,6 +74,7 @@ function ArticleReaderPage({
   const enableBrowseHistory = useSettingsStore(
     (state) => state.enableBrowseHistory,
   );
+  const eInkMode = useSettingsStore((state) => state.eInkMode);
 
   const [article, setArticle] = useState<RssArticle | null>(null);
   const [loading, setLoading] = useState(true);
@@ -215,6 +220,19 @@ function ArticleReaderPage({
     );
   }, [article]);
 
+  useVolumeKeyScroll({
+    enabled: active && focused && !loading && Boolean(article),
+    onScroll: (direction) => {
+      const nextY = computeVolumeScrollOffset(
+        scrollY.value,
+        viewportHeight.value,
+        contentHeight.value,
+        direction,
+      );
+      scrollRef.current?.scrollTo({ y: nextY, animated: !eInkMode });
+    },
+  });
+
   if (loading) {
     return (
       <RNView style={[styles.centered, { backgroundColor: colors.background }]}>
@@ -247,7 +265,7 @@ function ArticleReaderPage({
         progress={headerProgress}
         onBack={() => router.back()}
         onTitlePress={() =>
-          scrollRef.current?.scrollTo({ y: 0, animated: true })
+          scrollRef.current?.scrollTo({ y: 0, animated: !eInkMode })
         }
         onMore={() => setShareVisible(true)}
         floatingActions

@@ -28,6 +28,7 @@ export interface ThemePreferences {
   readingBackground: ReadingBackground;
   textContrast: TextContrast;
   surfaceStyle: SurfaceStyle;
+  eInkMode?: boolean;
 }
 
 export const READING_BACKGROUND_OPTIONS: ReadonlyArray<{
@@ -100,9 +101,61 @@ export function resolveThemeColors(
     : 'default';
   const highContrast = preferences.textContrast === 'high';
   const flat = preferences.surfaceStyle === 'flat';
-  const key = `${scheme}:${primary}:${hasCustomPrimary}:${reading}:${highContrast}:${flat}`;
+  const eInk = preferences.eInkMode === true;
+  const key = `${scheme}:${primary}:${hasCustomPrimary}:${reading}:${highContrast}:${flat}:${eInk}`;
   const cached = paletteCache.get(key);
   if (cached) return cached;
+
+  if (eInk) {
+    const isLight = scheme === 'light';
+    const bg = isLight ? '#ffffff' : '#000000';
+    const bgControl = isLight ? '#f2f2f2' : '#1a1a1a';
+    const fg = isLight ? '#000000' : '#ffffff';
+    const fgSecondary = isLight ? '#262626' : '#e5e5e5';
+    const fgTertiary = isLight ? '#4a4a4a' : '#b3b3b3';
+    const border = isLight ? '#1a1a1a' : '#e5e5e5';
+    const divider = isLight ? '#d4d4d4' : '#404040';
+    const eInkPalette: RuntimeThemeColors = Object.freeze({
+      ...colors[scheme],
+      primary: fg,
+      tint: fg,
+      tabIconSelected: fg,
+      primaryTransparent: isLight ? '#00000014' : '#ffffff1f',
+      background: bg,
+      backgroundSecondary: bg,
+      backgroundTertiary: bgControl,
+      surface: bg,
+      controlBackground: bgControl,
+      chatBubble: bgControl,
+      border,
+      controlBorder: border,
+      text: fg,
+      textSecondary: fgSecondary,
+      textTertiary: fgTertiary,
+      textInverse: bg,
+      divider,
+      pressedOverlay: isLight ? '#0000000a' : '#ffffff14',
+      contentBorder: border,
+      contentBorderStrong: fg,
+      contentPlaceholder: bgControl,
+      contentOverlay: bg,
+      contentOverlayStrong: bg,
+      whiteTransparent: bg,
+      blackTransparent: colors[scheme].scrim,
+      toastSurface: isLight ? '#1a1a1a' : '#262626',
+      onPrimary: bg,
+      onDanger: contrastingText(colors[scheme].danger),
+      onSuccess: contrastingText(colors[scheme].success),
+      onWarning: contrastingText(colors[scheme].warning),
+      link: fg,
+    });
+    if (paletteCache.size >= 64) {
+      const oldest = paletteCache.keys().next().value;
+      if (oldest !== undefined) paletteCache.delete(oldest);
+    }
+    paletteCache.set(key, eInkPalette);
+    return eInkPalette;
+  }
 
   const preset = readingPresets[reading];
   const tones = preset[scheme];

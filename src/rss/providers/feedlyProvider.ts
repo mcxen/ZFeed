@@ -18,6 +18,7 @@ import type {
 import type {
   ConnectionTestResult,
   FeedSourceProvider,
+  SourceSyncOptions,
   SubscribeOptions,
   SyncResult,
 } from './types';
@@ -187,10 +188,14 @@ export const feedlyProvider: FeedSourceProvider = {
   async syncAll(
     account: SourceAccount,
     credentials: SourceCredentials | null,
+    options?: SourceSyncOptions,
   ): Promise<SyncResult> {
     const endpoint = getEndpoint(account);
     const headers = authHeaders(credentials);
     const now = Date.now();
+    const isBackground = options?.mode === 'background';
+    const streamCount = isBackground ? 40 : 100;
+    const savedCount = isBackground ? 20 : 100;
 
     const [profileRes, subsRes] = await Promise.all([
       axios.get<FeedlyProfile>(`${endpoint}/profile`, {
@@ -232,12 +237,12 @@ export const feedlyProvider: FeedSourceProvider = {
     const encodedSaved = encodeURIComponent(`user/${userId}/tag/global.saved`);
     const [allRes, savedRes] = await Promise.all([
       axios.get<FeedlyStreamResponse>(
-        `${endpoint}/streams/contents?streamId=${encodedAll}&count=100`,
+        `${endpoint}/streams/contents?streamId=${encodedAll}&count=${streamCount}`,
         { timeout: REQUEST_TIMEOUT_MS, headers },
       ),
       axios
         .get<FeedlyStreamResponse>(
-          `${endpoint}/streams/contents?streamId=${encodedSaved}&count=100`,
+          `${endpoint}/streams/contents?streamId=${encodedSaved}&count=${savedCount}`,
           { timeout: REQUEST_TIMEOUT_MS, headers },
         )
         .catch(() => ({ data: { items: [] } as FeedlyStreamResponse })),

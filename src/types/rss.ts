@@ -45,6 +45,10 @@ export interface RssFeed {
   lastFetchedAt?: number;
   lastError?: string | null;
   createdAt: number;
+  /** 用户手动指定该订阅优先/自动进行离线缓存。 */
+  offlineCache?: boolean;
+  /** 上次完成文章离线缓存的时间戳。 */
+  lastCachedAt?: number;
   unreadCount?: number;
   articleCount?: number;
 }
@@ -70,6 +74,10 @@ export interface RssArticle {
   isStarred: boolean;
   readAt?: number;
   categories: string[];
+  /** 本地已改已读，尚未得到 Inoreader 远端确认。 */
+  remoteSyncPending?: boolean;
+  /** 文章正文是否已离线缓存。 */
+  isCached?: boolean;
 }
 
 export interface RssFolderSummary {

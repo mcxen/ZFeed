@@ -11,12 +11,15 @@ import type { RssArticle, RssFeed, SourceAccount } from '@/types/rss';
 import type {
   ConnectionTestResult,
   FeedSourceProvider,
+  SourceSyncOptions,
   SubscribeOptions,
   SyncResult,
 } from './types';
 
 const FETCH_TIMEOUT_MS = 15_000;
 const SYNC_CONCURRENCY = 4;
+const BACKGROUND_FEED_FRESH_MS = 15 * 60 * 1000;
+const BACKGROUND_FEED_BATCH_SIZE = 12;
 
 const FEED_ACCEPT_HEADER =
   'application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, text/html;q=0.8, */*;q=0.5';
@@ -263,7 +266,11 @@ export const localProvider: FeedSourceProvider = {
     }
   },
 
-  async syncAll(account: SourceAccount): Promise<SyncResult> {
+  async syncAll(
+    account: SourceAccount,
+    _credentials: unknown,
+    options?: SourceSyncOptions,
+  ): Promise<SyncResult> {
     await rssRepository.ensureLocalDefaultFeeds(account.id);
     const feeds = await rssRepository.listFeeds(account.id);
     if (feeds.length === 0) {
@@ -275,19 +282,45 @@ export const localProvider: FeedSourceProvider = {
       };
     }
 
+    const now = Date.now();
+    const isBackground = options?.mode === 'background';
+    const targetFeeds = isBackground
+      ? feeds
+          .filter(
+            (feed) =>
+              now - (feed.lastFetchedAt || 0) >= BACKGROUND_FEED_FRESH_MS,
+          )
+          .sort(
+            (a, b) =>
+              (a.offlineCache ? 0 : 1) - (b.offlineCache ? 0 : 1) ||
+              (a.lastFetchedAt || 0) - (b.lastFetchedAt || 0) ||
+              a.title.localeCompare(b.title),
+          )
+          .slice(0, BACKGROUND_FEED_BATCH_SIZE)
+      : feeds;
+
+    if (targetFeeds.length === 0) {
+      return {
+        syncedFeeds: feeds.length,
+        failedFeeds: 0,
+        addedOrUpdatedArticles: 0,
+        errors: [],
+      };
+    }
+
     let cursor = 0;
-    let syncedFeeds = 0;
+    let syncedFeeds = isBackground ? feeds.length - targetFeeds.length : 0;
     let failedFeeds = 0;
     let addedOrUpdatedArticles = 0;
     const errors: Array<{ feedTitle: string; message: string }> = [];
 
     const workers = Array.from(
-      { length: Math.min(SYNC_CONCURRENCY, feeds.length) },
+      { length: Math.min(SYNC_CONCURRENCY, targetFeeds.length) },
       async () => {
-        while (cursor < feeds.length) {
+        while (cursor < targetFeeds.length) {
           const index = cursor;
           cursor += 1;
-          const feed = feeds[index];
+          const feed = targetFeeds[index];
           try {
             const count = await this.syncFeed(account, feed, null);
             syncedFeeds += 1;

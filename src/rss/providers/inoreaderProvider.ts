@@ -4,6 +4,7 @@ import {
   buildArticleId,
   buildFeedId,
   extractPlainSummary,
+  normalizeArticleLink,
   normalizeFeedUrl,
   parseFeedDate,
   resolveSafeHttpUrl,
@@ -19,6 +20,7 @@ import type {
 import {
   DEFAULT_INOREADER_BASE_URL,
   fetchInoreaderOpml,
+  fetchInoreaderWebArticles,
   isInoreaderArticleAid,
   markInoreaderArticleRead,
   normalizeInoreaderBaseUrl,
@@ -27,10 +29,15 @@ import {
   setInoreaderArticleStarred,
 } from './inoreaderCookieClient';
 import { enqueueInoreaderReadSync } from './inoreaderReadSync';
+import {
+  type InoreaderWebArticle,
+  matchInoreaderWebArticles,
+} from './inoreaderWebArticles';
 import { localProvider } from './localProvider';
 import type {
   ConnectionTestResult,
   FeedSourceProvider,
+  SourceSyncOptions,
   SubscribeOptions,
   SyncResult,
 } from './types';
@@ -44,6 +51,8 @@ const COOKIE_SYNC_CONCURRENCY = 8;
 const COOKIE_FEED_TIMEOUT_MS = 12_000;
 /** 距上次成功拉取不足该时间的源，普通刷新可跳过。 */
 const COOKIE_FEED_FRESH_MS = 15 * 60 * 1000;
+/** 后台异步缓存时每轮最多预拉取的 RSS 源数量，优先离线缓存源。 */
+const COOKIE_BACKGROUND_FEED_BATCH = 6;
 
 function withTimeout<T>(
   promise: Promise<T>,
@@ -223,6 +232,343 @@ function toErrorMessage(error: unknown): string {
   return 'Inoreader 请求失败';
 }
 
+function hostnameOf(url?: string): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '').toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+function cookieInboxFeed(account: SourceAccount, now: number): RssFeed {
+  const url = `${DEFAULT_INOREADER_BASE_URL}/#unread-${encodeURIComponent(account.id)}`;
+  return {
+    accountId: account.id,
+    id: buildFeedId(url),
+    url,
+    title: 'Inoreader',
+    lastFetchedAt: 0,
+    lastError: null,
+    createdAt: now,
+  };
+}
+
+function resolveCookieFeedForWebArticle(
+  feeds: readonly RssFeed[],
+  web: InoreaderWebArticle,
+): RssFeed | undefined {
+  if (web.fid) {
+    const byFid = feeds.find((feed) => feed.remoteId === web.fid);
+    if (byFid) return byFid;
+  }
+  const host = hostnameOf(web.link);
+  if (!host) return undefined;
+  return feeds.find((feed) => {
+    const feedHost = hostnameOf(feed.siteUrl) || hostnameOf(feed.url);
+    return feedHost === host;
+  });
+}
+
+function mapCookieWebArticleToRss(
+  account: SourceAccount,
+  feed: RssFeed,
+  web: InoreaderWebArticle,
+  now: number,
+): RssArticle {
+  const raw = web.summary?.trim() || web.title;
+  const { html } = sanitizeArticleHtml(raw, web.link);
+  const summary = extractPlainSummary(html) || web.title;
+  return {
+    accountId: account.id,
+    id: buildArticleId(feed.id, web.aid),
+    remoteId: web.aid,
+    feedId: feed.id,
+    feedTitle: feed.title,
+    feedIconUrl: feed.iconUrl,
+    folderName: feed.folderName,
+    guid: web.aid,
+    title: web.title,
+    link: web.link,
+    summary,
+    contentHtml: html || `<p>${web.title}</p>`,
+    publishedAt: now,
+    fetchedAt: now,
+    isRead: web.isRead,
+    isStarred: web.isStarred,
+    categories: [],
+  };
+}
+
+function pickCookieDuplicateKeeper(group: readonly RssArticle[]): RssArticle {
+  return [...group].sort((left, right) => {
+    const byContent = right.contentHtml.length - left.contentHtml.length;
+    if (byContent !== 0) return byContent;
+    const byAid =
+      Number(isInoreaderArticleAid(right.remoteId)) -
+      Number(isInoreaderArticleAid(left.remoteId));
+    if (byAid !== 0) return byAid;
+    return left.id.localeCompare(right.id);
+  })[0];
+}
+
+/**
+ * 未读集合来自 print_articles：对齐已有正文，缺的补成轻量条目。
+ * 后台不同步 RSS，所以这里必须把未读写进 SQLite，否则仍要去管理页点同步。
+ */
+async function ingestCookieWebArticles(
+  account: SourceAccount,
+  feeds: readonly RssFeed[],
+  webArticles: readonly InoreaderWebArticle[],
+): Promise<number> {
+  if (webArticles.length === 0) return 0;
+  const now = Date.now();
+  const local = await rssRepository.queryArticles({
+    accountId: account.id,
+    filter: 'all',
+    limit: 2000,
+  });
+  const matches = matchInoreaderWebArticles(local, webArticles);
+  const matchedAids = new Set(matches.map(({ web }) => web.aid));
+
+  if (matches.length > 0) {
+    await rssRepository.bindArticleRemoteIds(
+      account.id,
+      matches.map(({ local: article, web }) => ({
+        id: article.id,
+        remoteId: web.aid,
+      })),
+    );
+    await rssRepository.applyRemoteReadIfNotPending(
+      account.id,
+      matches
+        .filter(({ local: article }) => !article.remoteSyncPending)
+        .map(({ local: article, web }) => ({
+          id: article.id,
+          isRead: web.isRead,
+        })),
+    );
+  }
+
+  const workingFeeds = feeds.map((feed) => ({ ...feed }));
+  const feedById = new Map(
+    workingFeeds.map((feed) => [feed.id, feed] as const),
+  );
+  const seenFeedIds = new Set<string>();
+  for (const { local: article, web } of matches) {
+    if (!web.fid || seenFeedIds.has(article.feedId)) continue;
+    const feed = feedById.get(article.feedId);
+    if (!feed || feed.remoteId === web.fid) continue;
+    seenFeedIds.add(article.feedId);
+    const updated = { ...feed, remoteId: web.fid };
+    feedById.set(feed.id, updated);
+    const index = workingFeeds.findIndex((item) => item.id === feed.id);
+    if (index >= 0) workingFeeds[index] = updated;
+    await rssRepository.upsertFeed(updated);
+  }
+
+  const unmatched = webArticles.filter((web) => !matchedAids.has(web.aid));
+  if (unmatched.length === 0) return matches.length;
+
+  let inbox: RssFeed | undefined;
+  const stubs: RssArticle[] = [];
+  for (const web of unmatched) {
+    let feed = resolveCookieFeedForWebArticle(workingFeeds, web);
+    if (!feed) {
+      if (!inbox) {
+        inbox = cookieInboxFeed(account, now);
+        await rssRepository.upsertFeed(inbox);
+      }
+      feed = inbox;
+    } else if (
+      web.fid &&
+      feed.remoteId !== web.fid &&
+      !seenFeedIds.has(feed.id)
+    ) {
+      seenFeedIds.add(feed.id);
+      const updated = { ...feed, remoteId: web.fid };
+      const index = workingFeeds.findIndex((item) => item.id === updated.id);
+      if (index >= 0) workingFeeds[index] = updated;
+      feed = updated;
+      await rssRepository.upsertFeed(updated);
+    }
+    stubs.push(
+      mapCookieWebArticleToRss(account, feed, web, now - stubs.length * 1000),
+    );
+  }
+
+  if (stubs.length > 0) {
+    await rssRepository.upsertArticles(account.id, stubs);
+  }
+  return matches.length + stubs.length;
+}
+
+async function mergeCookieDuplicateArticlesByLink(
+  accountId: string,
+): Promise<void> {
+  const local = await rssRepository.queryArticles({
+    accountId,
+    filter: 'all',
+    limit: 5000,
+  });
+  const groups = new Map<string, RssArticle[]>();
+  for (const article of local) {
+    const key = normalizeArticleLink(article.link);
+    if (!key) continue;
+    const list = groups.get(key);
+    if (list) list.push(article);
+    else groups.set(key, [article]);
+  }
+
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const keeper = pickCookieDuplicateKeeper(group);
+    const others = group.filter((item) => item.id !== keeper.id);
+    const aidSource = group.find((item) =>
+      isInoreaderArticleAid(item.remoteId),
+    );
+    const pendingSource = group.find((item) => item.remoteSyncPending);
+    const aid = aidSource?.remoteId;
+
+    if (aidSource && isInoreaderArticleAid(aid) && keeper.remoteId !== aid) {
+      await rssRepository.bindArticleRemoteIds(accountId, [
+        { id: keeper.id, remoteId: aid },
+      ]);
+    }
+    if (pendingSource) {
+      await rssRepository.setArticlesRead(
+        accountId,
+        [keeper.id],
+        pendingSource.isRead,
+      );
+      await rssRepository.setArticlesRemoteSyncPending(
+        accountId,
+        [keeper.id],
+        true,
+      );
+    } else if (aidSource && aidSource.id !== keeper.id) {
+      await rssRepository.applyRemoteReadIfNotPending(accountId, [
+        { id: keeper.id, isRead: aidSource.isRead },
+      ]);
+      if (aidSource.isStarred !== keeper.isStarred) {
+        await rssRepository.setArticleStarred(
+          accountId,
+          keeper.id,
+          aidSource.isStarred,
+        );
+      }
+    }
+    await rssRepository.deleteArticles(
+      accountId,
+      others.map((item) => item.id),
+    );
+  }
+}
+
+async function flushPendingInoreaderCookieReads(
+  account: SourceAccount,
+  credentials: SourceCredentials,
+): Promise<void> {
+  const pending = await rssRepository.listArticlesPendingRemoteSync(account.id);
+  if (pending.length === 0) return;
+  const cookieHeader = requireCookieHeader(credentials);
+  const baseUrl = getBaseUrl(account);
+  for (const article of pending) {
+    if (!isInoreaderArticleAid(article.remoteId)) continue;
+    const aid = article.remoteId;
+    const articleId = article.id;
+    const isRead = article.isRead;
+    const dedupeKey = `ino-cookie:${account.id}:${articleId}:${isRead ? 1 : 0}`;
+    enqueueInoreaderReadSync(async () => {
+      try {
+        await markInoreaderArticleRead(baseUrl, cookieHeader, aid, isRead);
+        await rssRepository.setArticlesRemoteSyncPending(
+          account.id,
+          [articleId],
+          false,
+        );
+      } catch {
+        // 本地已读保留；下次同步再试。
+      }
+    }, dedupeKey);
+  }
+}
+
+async function flushPendingInoreaderApiReads(
+  account: SourceAccount,
+  credentials: SourceCredentials,
+): Promise<void> {
+  if (!credentials.accessToken?.trim()) return;
+  const pending = await rssRepository.listArticlesPendingRemoteSync(account.id);
+  if (pending.length === 0) return;
+
+  const baseUrl = getBaseUrl(account);
+  const headers = {
+    ...buildApiHeaders(credentials),
+    'Content-Type': 'application/x-www-form-urlencoded',
+  };
+
+  for (const targetRead of [true, false]) {
+    const group = pending.filter(
+      (item) => item.isRead === targetRead && Boolean(item.remoteId?.trim()),
+    );
+    if (group.length === 0) continue;
+    const body = new URLSearchParams();
+    body.set(targetRead ? 'a' : 'r', 'user/-/state/com.google/read');
+    for (const item of group) {
+      if (item.remoteId) body.append('i', item.remoteId);
+    }
+    const articleIds = group.map((item) => item.id);
+    const payload = body.toString();
+    const dedupeKey = `ino-api-flush:${account.id}:${targetRead ? 1 : 0}:${articleIds.length}`;
+    enqueueInoreaderReadSync(async () => {
+      try {
+        await axios.post(`${baseUrl}/reader/api/0/edit-tag`, payload, {
+          timeout: REQUEST_TIMEOUT_MS,
+          headers,
+        });
+        await rssRepository.setArticlesRemoteSyncPending(
+          account.id,
+          articleIds,
+          false,
+        );
+      } catch {
+        // 本地已读保留；下次同步再试。
+      }
+    }, dedupeKey);
+  }
+}
+
+async function loadInoreaderWebArticles(
+  account: SourceAccount,
+  cookieHeader: string,
+  errors: Array<{ feedTitle: string; message: string }>,
+): Promise<InoreaderWebArticle[]> {
+  try {
+    const [unread, recent] = await Promise.all([
+      fetchInoreaderWebArticles(getBaseUrl(account), cookieHeader, {
+        unreadOnly: true,
+        maxPages: 3,
+      }),
+      fetchInoreaderWebArticles(getBaseUrl(account), cookieHeader, {
+        unreadOnly: false,
+        maxPages: 1,
+      }),
+    ]);
+    const merged = new Map<string, InoreaderWebArticle>();
+    for (const item of [...recent, ...unread]) {
+      merged.set(item.aid, item);
+    }
+    return Array.from(merged.values());
+  } catch (error) {
+    errors.push({
+      feedTitle: 'Inoreader',
+      message: `同步未读列表失败：${toErrorMessage(error)}`,
+    });
+    return [];
+  }
+}
+
 async function testConnectionCookie(
   account: SourceAccount,
   credentials: SourceCredentials,
@@ -261,9 +607,12 @@ async function testConnectionApi(
 async function syncAllCookie(
   account: SourceAccount,
   credentials: SourceCredentials,
+  options?: SourceSyncOptions,
 ): Promise<SyncResult> {
   const cookieHeader = requireCookieHeader(credentials);
   const now = Date.now();
+  const isBackground = options?.mode === 'background';
+  const skipRemotePush = options?.skipRemotePush === true;
   const opml = await fetchInoreaderOpml(getBaseUrl(account), cookieHeader);
   const entries = parseOpml(opml);
   if (entries.length === 0) {
@@ -306,65 +655,101 @@ async function syncAllCookie(
     }
   }
 
-  // 优先刷新更旧的源；刚同步过的可跳过，缩短下拉刷新体感。
-  const pendingFeeds = feeds
+  // 后台按优先级分批预缓存过期源（优先用户指定的离线缓存源）；用户刷新全量拉过期源。已读回写不夹在刷新里。
+  const staleFeeds = feeds
     .slice()
-    .sort(
-      (a, b) =>
-        (a.lastFetchedAt || 0) - (b.lastFetchedAt || 0) ||
-        a.title.localeCompare(b.title),
-    )
     .filter((feed) => {
       const last = feed.lastFetchedAt || 0;
       return now - last >= COOKIE_FEED_FRESH_MS;
-    });
+    })
+    .sort(
+      (a, b) =>
+        (a.offlineCache ? 0 : 1) - (b.offlineCache ? 0 : 1) ||
+        (a.lastFetchedAt || 0) - (b.lastFetchedAt || 0) ||
+        a.title.localeCompare(b.title),
+    );
+  const pendingFeeds = isBackground
+    ? staleFeeds.slice(0, COOKIE_BACKGROUND_FEED_BATCH)
+    : staleFeeds;
 
   const skippedFresh = feeds.length - pendingFeeds.length;
   let cursor = 0;
   let syncedFeeds = skippedFresh;
   let failedFeeds = 0;
-  let addedOrUpdatedArticles = 0;
   const errors: Array<{ feedTitle: string; message: string }> = [];
-
-  const workers = Array.from(
-    { length: Math.min(COOKIE_SYNC_CONCURRENCY, pendingFeeds.length || 1) },
-    async () => {
-      while (cursor < pendingFeeds.length) {
-        const index = cursor;
-        cursor += 1;
-        const feed = pendingFeeds[index];
-        try {
-          const count = await withTimeout(
-            localProvider.syncFeed(account, feed, null),
-            COOKIE_FEED_TIMEOUT_MS,
-            feed.title,
-          );
-          syncedFeeds += 1;
-          addedOrUpdatedArticles += count;
-        } catch (error) {
-          failedFeeds += 1;
-          errors.push({
-            feedTitle: feed.title,
-            message: toErrorMessage(error),
-          });
-        }
-      }
-    },
+  const statsBefore = await rssRepository.getAccountStats(account.id);
+  const webArticlesPromise = loadInoreaderWebArticles(
+    account,
+    cookieHeader,
+    errors,
   );
 
+  let webArticles: InoreaderWebArticle[];
   if (pendingFeeds.length > 0) {
-    await Promise.all(workers);
+    const workers = Array.from(
+      { length: Math.min(COOKIE_SYNC_CONCURRENCY, pendingFeeds.length) },
+      async () => {
+        while (cursor < pendingFeeds.length) {
+          const index = cursor;
+          cursor += 1;
+          const feed = pendingFeeds[index];
+          try {
+            await withTimeout(
+              localProvider.syncFeed(account, feed, null),
+              COOKIE_FEED_TIMEOUT_MS,
+              feed.title,
+            );
+            syncedFeeds += 1;
+          } catch (error) {
+            failedFeeds += 1;
+            errors.push({
+              feedTitle: feed.title,
+              message: toErrorMessage(error),
+            });
+          }
+        }
+      },
+    );
+    webArticles = (
+      await Promise.all([webArticlesPromise, Promise.all(workers)])
+    )[0];
+  } else {
+    webArticles = await webArticlesPromise;
   }
-  return { syncedFeeds, failedFeeds, addedOrUpdatedArticles, errors };
+
+  await ingestCookieWebArticles(account, feeds, webArticles);
+  await mergeCookieDuplicateArticlesByLink(account.id);
+  if (!skipRemotePush) {
+    await flushPendingInoreaderCookieReads(account, credentials);
+  }
+
+  const statsAfter = await rssRepository.getAccountStats(account.id);
+  return {
+    syncedFeeds,
+    failedFeeds,
+    addedOrUpdatedArticles: Math.max(
+      0,
+      statsAfter.articleCount - statsBefore.articleCount,
+    ),
+    errors,
+  };
 }
 
 async function syncAllApi(
   account: SourceAccount,
   credentials: SourceCredentials,
+  options?: SourceSyncOptions,
 ): Promise<SyncResult> {
   const baseUrl = getBaseUrl(account);
   const headers = buildApiHeaders(credentials);
   const now = Date.now();
+  const isBackground = options?.mode === 'background';
+  const readingLimit = isBackground ? 40 : 100;
+  const starredLimit = isBackground ? 20 : 100;
+
+  if (options?.skipRemotePush !== true) {
+    await flushPendingInoreaderApiReads(account, credentials);
+  }
 
   const subsRes = await axios.get<InoreaderSubscriptionListResponse>(
     `${baseUrl}/reader/api/0/subscription/list?output=json`,
@@ -396,12 +781,12 @@ async function syncAllApi(
 
   const [readingRes, starredRes] = await Promise.all([
     axios.get<InoreaderStreamResponse>(
-      `${baseUrl}/reader/api/0/stream/contents/user/-/state/com.google/reading-list?n=100`,
+      `${baseUrl}/reader/api/0/stream/contents/user/-/state/com.google/reading-list?n=${readingLimit}`,
       { timeout: REQUEST_TIMEOUT_MS, headers },
     ),
     axios
       .get<InoreaderStreamResponse>(
-        `${baseUrl}/reader/api/0/stream/contents/user/-/state/com.google/starred?n=100`,
+        `${baseUrl}/reader/api/0/stream/contents/user/-/state/com.google/starred?n=${starredLimit}`,
         { timeout: REQUEST_TIMEOUT_MS, headers },
       )
       .catch(() => ({ data: { items: [] } as InoreaderStreamResponse })),
@@ -462,12 +847,13 @@ export const inoreaderProvider: FeedSourceProvider = {
   async syncAll(
     account: SourceAccount,
     credentials: SourceCredentials | null,
+    options?: SourceSyncOptions,
   ): Promise<SyncResult> {
     const creds = requireAuthCredentials(credentials);
     if (resolveInoreaderAuthMode(creds) === 'cookie') {
-      return syncAllCookie(account, creds);
+      return syncAllCookie(account, creds, options);
     }
-    return syncAllApi(account, creds);
+    return syncAllApi(account, creds, options);
   },
 
   async syncFeed(
@@ -595,27 +981,58 @@ export const inoreaderProvider: FeedSourceProvider = {
   ): Promise<void> {
     // 先落本地，打开文章和「全部已读」不再等 Inoreader 网络往返。
     await rssRepository.setArticlesRead(account.id, articleIds, isRead);
+    await rssRepository.setArticlesRemoteSyncPending(
+      account.id,
+      articleIds,
+      true,
+    );
 
     const mode = resolveInoreaderAuthMode(credentials);
-    if (mode === 'cookie' && isRead) {
+    const stored = await rssRepository.getArticlesByIds(account.id, articleIds);
+    const aidByArticleId = new Map<string, string>();
+    for (const article of stored) {
+      if (isInoreaderArticleAid(article.remoteId)) {
+        aidByArticleId.set(article.id, article.remoteId);
+      }
+    }
+    if (aidByArticleId.size === 0) {
+      for (const [index, remoteId] of remoteIds.entries()) {
+        if (!isInoreaderArticleAid(remoteId)) continue;
+        const articleId = articleIds[index] ?? articleIds[0];
+        if (articleId) aidByArticleId.set(articleId, remoteId);
+      }
+    }
+
+    if (mode === 'cookie') {
       const cookieHeader = requireCookieHeader(credentials);
       const baseUrl = getBaseUrl(account);
-      for (const remoteId of remoteIds) {
-        if (!isInoreaderArticleAid(remoteId)) continue;
-        const aid = remoteId;
+      for (const [articleId, aid] of aidByArticleId) {
+        const dedupeKey = `ino-cookie:${account.id}:${articleId}:${isRead ? 1 : 0}`;
         enqueueInoreaderReadSync(async () => {
           try {
-            await markInoreaderArticleRead(baseUrl, cookieHeader, aid);
+            await markInoreaderArticleRead(baseUrl, cookieHeader, aid, isRead);
+            await rssRepository.setArticlesRemoteSyncPending(
+              account.id,
+              [articleId],
+              false,
+            );
           } catch {
-            // 本地已读保留；远端失败下次打开或全部已读时再试。
+            // 本地已读保留；下次同步对齐 aid 后再试。
           }
-        });
+        }, dedupeKey);
       }
       return;
     }
 
     if (mode === 'api') {
-      const validRemoteIds = remoteIds.filter(Boolean);
+      const validRemoteIds = Array.from(
+        new Set(
+          [
+            ...aidByArticleId.values(),
+            ...remoteIds.filter((id) => Boolean(id)),
+          ].filter(Boolean),
+        ),
+      );
       if (validRemoteIds.length > 0 && credentials?.accessToken?.trim()) {
         const baseUrl = getBaseUrl(account);
         const body = new URLSearchParams();
@@ -628,12 +1045,22 @@ export const inoreaderProvider: FeedSourceProvider = {
           ...buildApiHeaders(credentials),
           'Content-Type': 'application/x-www-form-urlencoded',
         };
+        const dedupeKey = `ino-api:${account.id}:${isRead ? 1 : 0}:${validRemoteIds.join(',')}`;
         enqueueInoreaderReadSync(async () => {
-          await axios.post(`${baseUrl}/reader/api/0/edit-tag`, payload, {
-            timeout: REQUEST_TIMEOUT_MS,
-            headers,
-          });
-        });
+          try {
+            await axios.post(`${baseUrl}/reader/api/0/edit-tag`, payload, {
+              timeout: REQUEST_TIMEOUT_MS,
+              headers,
+            });
+            await rssRepository.setArticlesRemoteSyncPending(
+              account.id,
+              articleIds,
+              false,
+            );
+          } catch {
+            // 下次同步再试。
+          }
+        }, dedupeKey);
       }
     }
   },
@@ -652,7 +1079,7 @@ export const inoreaderProvider: FeedSourceProvider = {
         await setInoreaderArticleStarred(
           getBaseUrl(account),
           cookieHeader,
-          remoteId as string,
+          remoteId,
           isStarred,
         );
       } catch {

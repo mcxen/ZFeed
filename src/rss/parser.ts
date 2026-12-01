@@ -72,6 +72,37 @@ export function normalizeFeedUrl(rawUrl: string): string | null {
   }
 }
 
+function isTrackingQueryParam(key: string): boolean {
+  const lower = key.toLowerCase();
+  return (
+    lower.startsWith('utm_') ||
+    lower === 'fbclid' ||
+    lower === 'gclid' ||
+    lower === 'mc_cid' ||
+    lower === 'mc_eid'
+  );
+}
+
+/** 对齐 Inoreader 列表与本地 RSS 条目的原文链接。 */
+export function normalizeArticleLink(rawUrl: string): string | null {
+  const resolved = normalizeFeedUrl(rawUrl);
+  if (!resolved) return null;
+  try {
+    const parsed = new URL(resolved);
+    parsed.hash = '';
+    parsed.hostname = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (isTrackingQueryParam(key)) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    parsed.pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+    return parsed.href.replace(/\/$/, '') || parsed.href;
+  } catch {
+    return resolved;
+  }
+}
+
 export function buildFeedId(feedUrl: string): string {
   return `feed_${stableHash(feedUrl.trim())}`;
 }

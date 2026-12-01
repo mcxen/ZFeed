@@ -27,6 +27,7 @@ import { UpdateChecker } from '@/components/UpdateChecker';
 import { AdaptiveStack as Stack } from '@/features/adaptive-layout/AdaptiveStack';
 import { AndroidBackNavigation } from '@/features/adaptive-layout/AndroidBackNavigation';
 import { useQueryConnectivity } from '@/hooks/useQueryConnectivity';
+import { startSourceBackgroundSync } from '@/rss/backgroundSync';
 import { useInitialSettingsReady } from '@/store/useSettingsStore';
 import {
   useSyncThemeWithNativeWind,
@@ -159,6 +160,11 @@ function RootLayout() {
       void SplashScreen.hideAsync();
     }
   }, [hasThemeHydrated, settingsReady]);
+
+  useEffect(() => {
+    if (!settingsReady) return undefined;
+    return startSourceBackgroundSync();
+  }, [settingsReady]);
 
   if (!settingsReady) return null;
 

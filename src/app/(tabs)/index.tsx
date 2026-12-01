@@ -3,6 +3,7 @@ import {
   type Href,
   Stack,
   useFocusEffect,
+  useIsFocused,
   useLocalSearchParams,
   useRouter,
 } from 'expo-router';
@@ -34,12 +35,17 @@ import { Text, useRuntimeThemeColors } from '@/components/Themed';
 import { useColorScheme } from '@/components/useColorScheme';
 import { usePaneDimensions } from '@/features/adaptive-layout/PaneContext';
 import { useCollapsibleChromeScroll } from '@/hooks/useCollapsibleChromeScroll';
+import {
+  computeVolumeScrollOffset,
+  useVolumeKeyScroll,
+} from '@/hooks/useVolumeKeyScroll';
 import { openArticleReader } from '@/rss/openArticle';
 import {
   markFeedOrAllRead,
   syncActiveSource,
   toggleArticleReadState,
   toggleArticleStarState,
+  USER_FEED_SYNC_OPTIONS,
 } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
 import { useSettingsStore } from '@/store/useSettingsStore';
@@ -207,6 +213,21 @@ export default function HomeReadingScreen() {
   const [recommendSeed, setRecommendSeed] = useState(() => Date.now());
 
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const tabListRefs = useRef<
+    Partial<
+      Record<ArticleListFilter, Animated.FlatList<FilteredFeedItem> | null>
+    >
+  >({});
+  const tabScrollMetricsRef = useRef<
+    Partial<
+      Record<
+        ArticleListFilter,
+        { y: number; viewportHeight: number; contentHeight: number }
+      >
+    >
+  >({});
+  const eInkMode = useSettingsStore((state) => state.eInkMode);
+  const isHomeFocused = useIsFocused();
   const didAutoRefreshRef = useRef(false);
   const currentPageRef = useRef(currentPage);
   currentPageRef.current = currentPage;
@@ -284,10 +305,36 @@ export default function HomeReadingScreen() {
     }, [loadAllTabs]),
   );
 
+  useVolumeKeyScroll({
+    enabled: isHomeFocused,
+    onScroll: (direction) => {
+      const tab = currentTabs[currentPageRef.current] ?? 'recommend';
+      const list = tabListRefs.current[tab];
+      if (!list) return;
+      const metrics = tabScrollMetricsRef.current[tab] ?? {
+        y: 0,
+        viewportHeight: 0,
+        contentHeight: 0,
+      };
+      const nextY = computeVolumeScrollOffset(
+        metrics.y,
+        metrics.viewportHeight,
+        metrics.contentHeight,
+        direction,
+      );
+      metrics.y = nextY;
+      tabScrollMetricsRef.current[tab] = metrics;
+      list.scrollToOffset({ offset: nextY, animated: !eInkMode });
+    },
+  });
+
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;
     setRefreshing(true);
-    const syncPromise = syncActiveSource(activeAccountId);
+    const syncPromise = syncActiveSource(
+      activeAccountId,
+      USER_FEED_SYNC_OPTIONS,
+    );
     // 下拉指示器最多转几秒，避免 Inoreader 多源同步把 UI 卡死。
     await Promise.race([
       syncPromise.then(() => undefined).catch(() => undefined),
@@ -299,16 +346,15 @@ export default function HomeReadingScreen() {
     try {
       const result = await syncPromise;
       await loadAllTabs();
-      setRecommendSeed(Date.now());
       if (result.failedFeeds > 0 && result.addedOrUpdatedArticles === 0) {
         showToast(
           result.errors[0]?.message ||
             `同步完成，但有 ${result.failedFeeds} 个源失败`,
         );
       } else if (result.addedOrUpdatedArticles > 0) {
-        showToast(`同步成功：更新 ${result.addedOrUpdatedArticles} 篇文章`);
+        showToast(`已同步，${result.addedOrUpdatedArticles} 篇新文章`);
       } else {
-        showToast('暂时没有新文章，已为你换一批推荐顺序');
+        showToast('已同步，暂无新文章');
       }
     } catch (error) {
       showToast(
@@ -477,11 +523,50 @@ export default function HomeReadingScreen() {
                 indicatorTrackColor={colors.border}
               >
                 <Animated.FlatList
+                  ref={(node: Animated.FlatList<FilteredFeedItem> | null) => {
+                    tabListRefs.current[tab] = node;
+                  }}
                   data={items}
                   keyExtractor={(item) =>
                     isCollapsedGroup(item) ? item.key : item.id
                   }
                   onScroll={chromeScrollHandler}
+                  onMomentumScrollEnd={(event) => {
+                    const current = tabScrollMetricsRef.current[tab] ?? {
+                      y: 0,
+                      viewportHeight: 0,
+                      contentHeight: 0,
+                    };
+                    current.y = event.nativeEvent.contentOffset.y;
+                    tabScrollMetricsRef.current[tab] = current;
+                  }}
+                  onScrollEndDrag={(event) => {
+                    const current = tabScrollMetricsRef.current[tab] ?? {
+                      y: 0,
+                      viewportHeight: 0,
+                      contentHeight: 0,
+                    };
+                    current.y = event.nativeEvent.contentOffset.y;
+                    tabScrollMetricsRef.current[tab] = current;
+                  }}
+                  onLayout={(event) => {
+                    const current = tabScrollMetricsRef.current[tab] ?? {
+                      y: 0,
+                      viewportHeight: 0,
+                      contentHeight: 0,
+                    };
+                    current.viewportHeight = event.nativeEvent.layout.height;
+                    tabScrollMetricsRef.current[tab] = current;
+                  }}
+                  onContentSizeChange={(_w, contentH) => {
+                    const current = tabScrollMetricsRef.current[tab] ?? {
+                      y: 0,
+                      viewportHeight: 0,
+                      contentHeight: 0,
+                    };
+                    current.contentHeight = contentH;
+                    tabScrollMetricsRef.current[tab] = current;
+                  }}
                   scrollEventThrottle={16}
                   contentContainerStyle={{
                     paddingTop: insets.top + 60,
@@ -563,7 +648,7 @@ export default function HomeReadingScreen() {
                           ? '在阅读文章时点击星标按钮即可永久收藏在这里。'
                           : tab === 'unread'
                             ? '去「推荐」随便逛逛，或下拉同步看看有没有新内容。'
-                            : '下拉同步订阅源；没有新文时也会为你打乱推荐顺序，减少失落感。'}
+                            : '下拉即可同步订阅源，列表会更新为最新文章。'}
                       </Text>
                       <BouncyButton
                         onPress={() => void handleRefresh()}
@@ -575,7 +660,7 @@ export default function HomeReadingScreen() {
                         <Text
                           style={{ color: colors.onPrimary, fontWeight: '600' }}
                         >
-                          {tab === 'recommend' ? '刷新推荐' : '立即同步订阅源'}
+                          立即同步
                         </Text>
                       </BouncyButton>
                     </RNView>

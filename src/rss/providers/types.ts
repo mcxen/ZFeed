@@ -23,6 +23,15 @@ export interface ProviderMeta {
   readonly capabilities: ProviderCapability;
 }
 
+export type SourceSyncMode = 'full' | 'background';
+
+export interface SourceSyncOptions {
+  /** full：用户刷新，含正文；background：闲时轻量拉取未读/aid。 */
+  mode?: SourceSyncMode;
+  /** 刷新路径不夹带已读回写，回写交给后台闲时。 */
+  skipRemotePush?: boolean;
+}
+
 export interface SyncResult {
   syncedFeeds: number;
   failedFeeds: number;
@@ -53,6 +62,7 @@ export interface FeedSourceProvider {
   syncAll(
     account: SourceAccount,
     credentials: SourceCredentials | null,
+    options?: SourceSyncOptions,
   ): Promise<SyncResult>;
   syncFeed(
     account: SourceAccount,

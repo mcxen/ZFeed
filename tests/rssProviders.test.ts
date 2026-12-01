@@ -32,6 +32,19 @@ jest.mock('../src/storage/rssRepository', () => ({
     upsertArticles: jest.fn(async () => undefined),
     setArticlesRead: jest.fn(async () => undefined),
     setArticleStarred: jest.fn(async () => undefined),
+    getArticlesByIds: jest.fn(async () => []),
+    bindArticleRemoteIds: jest.fn(async () => undefined),
+    applyRemoteReadIfNotPending: jest.fn(async () => undefined),
+    setArticlesRemoteSyncPending: jest.fn(async () => undefined),
+    listArticlesPendingRemoteSync: jest.fn(async () => []),
+    deleteArticles: jest.fn(async () => undefined),
+    queryArticles: jest.fn(async () => []),
+    getAccountStats: jest.fn(async () => ({
+      feedCount: 0,
+      articleCount: 0,
+      unreadCount: 0,
+      starredCount: 0,
+    })),
   },
 }));
 
@@ -506,11 +519,553 @@ describe('inoreaderProvider (also FreshRSS / GReader compatible)', () => {
       ['local-article'],
       true,
     );
+    expect(rssRepository.setArticlesRemoteSyncPending).toHaveBeenCalledWith(
+      'ino-cookie',
+      ['local-article'],
+      true,
+    );
     expect(mockedAxios.post).toHaveBeenCalledWith(
       expect.stringContaining('xjxfun=read_article'),
       expect.any(String),
       expect.any(Object),
     );
     release?.({ status: 200, data: '{"xjxobj":[]}' });
+  });
+
+  test('cookie read state without Inoreader aid stays pending and skips upload', async () => {
+    const cloudAccount: SourceAccount = {
+      id: 'ino-cookie',
+      type: 'inoreader',
+      name: 'Inoreader Cookie',
+      baseUrl: 'https://www.inoreader.com',
+      authStatus: 'ready',
+      createdAt: 1,
+    };
+
+    await inoreaderProvider.setReadState(
+      cloudAccount,
+      ['local-article'],
+      ['https://example.com/post-1'],
+      true,
+      { cookieHeader: 'al=secret; ssid=abc' },
+    );
+
+    expect(rssRepository.setArticlesRead).toHaveBeenCalledWith(
+      'ino-cookie',
+      ['local-article'],
+      true,
+    );
+    expect(rssRepository.setArticlesRemoteSyncPending).toHaveBeenCalledWith(
+      'ino-cookie',
+      ['local-article'],
+      true,
+    );
+    expect(mockedAxios.post).not.toHaveBeenCalled();
+  });
+
+  test('cookie syncAll maps print_articles aids and retries pending read uploads', async () => {
+    const printHtml = `<div class="ar article_unreaded" data-aid="51331500698" data-fid="444" data-read="0" data-fav="0"><a class="article_title_link" href="https://example.com/post-1">First Post</a></div>`;
+    const printBody = JSON.stringify({
+      xjxobj: [
+        {
+          cmd: 'as',
+          id: 'reader_pane',
+          prop: 'innerHTML',
+          data: printHtml,
+        },
+      ],
+    });
+
+    mockedAxios.get.mockImplementation(async (url: string) => {
+      if (String(url).includes('/reader/subscriptions/export')) {
+        return {
+          status: 200,
+          data: `<?xml version="1.0"?><opml version="2.0"><body>
+            <outline type="rss" text="Demo" xmlUrl="https://example.com/rss.xml" htmlUrl="https://example.com/" />
+          </body></opml>`,
+          request: {
+            responseURL:
+              'https://www.inoreader.com/reader/subscriptions/export',
+          },
+        };
+      }
+      return { status: 304, data: '', headers: {} };
+    });
+    mockedAxios.post.mockImplementation(async (url: string) => {
+      if (String(url).includes('xjxfun=print_articles')) {
+        return { status: 200, data: printBody };
+      }
+      return { status: 200, data: '{"xjxobj":[]}' };
+    });
+
+    const feed = {
+      accountId: 'ino-cookie',
+      id: 'feed_demo',
+      url: 'https://example.com/rss.xml',
+      title: 'Demo',
+      lastFetchedAt: Date.now(),
+      lastError: null,
+      createdAt: 1,
+    };
+    const localArticle = {
+      accountId: 'ino-cookie',
+      id: 'local-article',
+      feedId: 'feed_demo',
+      feedTitle: 'Demo',
+      guid: 'item-1',
+      title: 'First Post',
+      link: 'https://www.example.com/post-1?utm_source=rss',
+      summary: 'Summary body',
+      contentHtml: '<p>Summary body</p>',
+      publishedAt: 1,
+      fetchedAt: 1,
+      isRead: true,
+      isStarred: false,
+      categories: [],
+      remoteSyncPending: true,
+    };
+
+    (rssRepository.listFeeds as jest.Mock).mockResolvedValue([feed]);
+    (rssRepository.queryArticles as jest.Mock).mockResolvedValue([
+      localArticle,
+    ]);
+    (rssRepository.getAccountStats as jest.Mock).mockResolvedValue({
+      feedCount: 1,
+      articleCount: 1,
+      unreadCount: 0,
+      starredCount: 0,
+    });
+    (
+      rssRepository.listArticlesPendingRemoteSync as jest.Mock
+    ).mockResolvedValue([
+      {
+        ...localArticle,
+        remoteId: '51331500698',
+      },
+    ]);
+
+    const cloudAccount: SourceAccount = {
+      id: 'ino-cookie',
+      type: 'inoreader',
+      name: 'Inoreader Cookie',
+      baseUrl: 'https://www.inoreader.com',
+      authStatus: 'ready',
+      createdAt: 1,
+    };
+
+    const sync = await inoreaderProvider.syncAll(cloudAccount, {
+      cookieHeader: 'al=secret; ssid=abc',
+    });
+
+    expect(sync.addedOrUpdatedArticles).toBe(0);
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect.stringContaining('xjxfun=print_articles'),
+      expect.stringContaining('print_articles'),
+      expect.any(Object),
+    );
+    expect(rssRepository.bindArticleRemoteIds).toHaveBeenCalledWith(
+      'ino-cookie',
+      [{ id: 'local-article', remoteId: '51331500698' }],
+    );
+    expect(rssRepository.applyRemoteReadIfNotPending).toHaveBeenCalledWith(
+      'ino-cookie',
+      [],
+    );
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect.stringContaining('xjxfun=read_article'),
+      expect.stringContaining(encodeURIComponent('"51331500698":2')),
+      expect.any(Object),
+    );
+  });
+
+  test('cookie background syncAll skips RSS and upserts print_articles as local collection', async () => {
+    const printHtml = `<div class="ar article_unreaded" data-aid="51331500698" data-fid="444" data-read="0" data-fav="0"><a class="article_title_link" href="https://example.com/post-1">First Post</a></div>`;
+    mockedAxios.get.mockImplementation(async (url: string) => {
+      if (String(url).includes('/reader/subscriptions/export')) {
+        return {
+          status: 200,
+          data: `<?xml version="1.0"?><opml version="2.0"><body>
+            <outline type="rss" text="Demo" xmlUrl="https://example.com/rss.xml" htmlUrl="https://example.com/" />
+          </body></opml>`,
+          request: {
+            responseURL:
+              'https://www.inoreader.com/reader/subscriptions/export',
+          },
+        };
+      }
+      return { status: 304, data: '', headers: {} };
+    });
+    mockedAxios.post.mockImplementation(async (url: string) => {
+      if (String(url).includes('xjxfun=print_articles')) {
+        return {
+          status: 200,
+          data: JSON.stringify({
+            xjxobj: [
+              {
+                cmd: 'as',
+                id: 'reader_pane',
+                prop: 'innerHTML',
+                data: printHtml,
+              },
+            ],
+          }),
+        };
+      }
+      return { status: 200, data: '{"xjxobj":[]}' };
+    });
+
+    (rssRepository.listFeeds as jest.Mock).mockResolvedValue([
+      {
+        accountId: 'ino-cookie',
+        id: 'feed_demo',
+        url: 'https://example.com/rss.xml',
+        siteUrl: 'https://example.com/',
+        title: 'Demo',
+        lastFetchedAt: Date.now() - 1000,
+        lastError: null,
+        createdAt: 1,
+      },
+    ]);
+    (rssRepository.queryArticles as jest.Mock).mockResolvedValue([]);
+    (rssRepository.getAccountStats as jest.Mock)
+      .mockResolvedValueOnce({
+        feedCount: 1,
+        articleCount: 0,
+        unreadCount: 0,
+        starredCount: 0,
+      })
+      .mockResolvedValueOnce({
+        feedCount: 1,
+        articleCount: 1,
+        unreadCount: 1,
+        starredCount: 0,
+      });
+
+    const cloudAccount: SourceAccount = {
+      id: 'ino-cookie',
+      type: 'inoreader',
+      name: 'Inoreader Cookie',
+      baseUrl: 'https://www.inoreader.com',
+      authStatus: 'ready',
+      createdAt: 1,
+    };
+
+    const sync = await inoreaderProvider.syncAll(
+      cloudAccount,
+      { cookieHeader: 'al=secret; ssid=abc' },
+      { mode: 'background' },
+    );
+
+    expect(sync.addedOrUpdatedArticles).toBe(1);
+    expect(
+      mockedAxios.get.mock.calls.some((call) =>
+        String(call[0]).includes('rss.xml'),
+      ),
+    ).toBe(false);
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect.stringContaining('xjxfun=print_articles'),
+      expect.stringContaining('print_articles'),
+      expect.any(Object),
+    );
+    expect(rssRepository.upsertArticles).toHaveBeenCalledWith(
+      'ino-cookie',
+      expect.arrayContaining([
+        expect.objectContaining({
+          remoteId: '51331500698',
+          title: 'First Post',
+          isRead: false,
+        }),
+      ]),
+    );
+    expect(rssRepository.listArticlesPendingRemoteSync).toHaveBeenCalled();
+  });
+
+  test('cookie user refresh skipRemotePush does not flush pending reads', async () => {
+    const printHtml = `<div class="ar article_unreaded" data-aid="51331500698" data-fid="444" data-read="0" data-fav="0"><a class="article_title_link" href="https://example.com/post-1">First Post</a></div>`;
+    mockedAxios.get.mockImplementation(async (url: string) => {
+      if (String(url).includes('/reader/subscriptions/export')) {
+        return {
+          status: 200,
+          data: `<?xml version="1.0"?><opml version="2.0"><body>
+            <outline type="rss" text="Demo" xmlUrl="https://example.com/rss.xml" htmlUrl="https://example.com/" />
+          </body></opml>`,
+          request: {
+            responseURL:
+              'https://www.inoreader.com/reader/subscriptions/export',
+          },
+        };
+      }
+      return { status: 304, data: '', headers: {} };
+    });
+    mockedAxios.post.mockImplementation(async (url: string) => {
+      if (String(url).includes('xjxfun=print_articles')) {
+        return {
+          status: 200,
+          data: JSON.stringify({
+            xjxobj: [
+              {
+                cmd: 'as',
+                id: 'reader_pane',
+                prop: 'innerHTML',
+                data: printHtml,
+              },
+            ],
+          }),
+        };
+      }
+      return { status: 200, data: '{"xjxobj":[]}' };
+    });
+    (rssRepository.listFeeds as jest.Mock).mockResolvedValue([
+      {
+        accountId: 'ino-cookie',
+        id: 'feed_demo',
+        url: 'https://example.com/rss.xml',
+        title: 'Demo',
+        lastFetchedAt: Date.now(),
+        lastError: null,
+        createdAt: 1,
+      },
+    ]);
+    (rssRepository.queryArticles as jest.Mock).mockResolvedValue([]);
+    (
+      rssRepository.listArticlesPendingRemoteSync as jest.Mock
+    ).mockResolvedValue([
+      {
+        accountId: 'ino-cookie',
+        id: 'local-article',
+        remoteId: '51331500698',
+        isRead: true,
+      },
+    ]);
+
+    const cloudAccount: SourceAccount = {
+      id: 'ino-cookie',
+      type: 'inoreader',
+      name: 'Inoreader Cookie',
+      baseUrl: 'https://www.inoreader.com',
+      authStatus: 'ready',
+      createdAt: 1,
+    };
+
+    await inoreaderProvider.syncAll(
+      cloudAccount,
+      { cookieHeader: 'al=secret; ssid=abc' },
+      { mode: 'full', skipRemotePush: true },
+    );
+
+    expect(rssRepository.listArticlesPendingRemoteSync).not.toHaveBeenCalled();
+    expect(mockedAxios.post).not.toHaveBeenCalledWith(
+      expect.stringContaining('xjxfun=read_article'),
+      expect.any(String),
+      expect.any(Object),
+    );
+  });
+
+  test('cookie full syncAll still fetches stale RSS bodies', async () => {
+    mockedAxios.get.mockImplementation(async (url: string) => {
+      if (String(url).includes('/reader/subscriptions/export')) {
+        return {
+          status: 200,
+          data: `<?xml version="1.0"?><opml version="2.0"><body>
+            <outline type="rss" text="Demo" xmlUrl="https://example.com/rss.xml" htmlUrl="https://example.com/" />
+          </body></opml>`,
+          request: {
+            responseURL:
+              'https://www.inoreader.com/reader/subscriptions/export',
+          },
+        };
+      }
+      return { status: 304, data: '', headers: {} };
+    });
+    mockedAxios.post.mockResolvedValue({
+      status: 200,
+      data: '{"xjxobj":[]}',
+    });
+    (rssRepository.listFeeds as jest.Mock).mockResolvedValue([
+      {
+        accountId: 'ino-cookie',
+        id: 'feed_demo',
+        url: 'https://example.com/rss.xml',
+        title: 'Demo',
+        lastFetchedAt: 0,
+        lastError: null,
+        createdAt: 1,
+      },
+    ]);
+    (rssRepository.queryArticles as jest.Mock).mockResolvedValue([]);
+
+    await inoreaderProvider.syncAll(
+      {
+        id: 'ino-cookie',
+        type: 'inoreader',
+        name: 'Inoreader Cookie',
+        baseUrl: 'https://www.inoreader.com',
+        authStatus: 'ready',
+        createdAt: 1,
+      },
+      { cookieHeader: 'al=secret; ssid=abc' },
+      { mode: 'full', skipRemotePush: true },
+    );
+
+    expect(
+      mockedAxios.get.mock.calls.some((call) =>
+        String(call[0]).includes('rss.xml'),
+      ),
+    ).toBe(true);
+  });
+
+  test('background mode caches a bounded batch of stale/offlineCache feeds in localProvider and inoreader Cookie mode', async () => {
+    const now = Date.now();
+    (rssRepository.listFeeds as jest.Mock).mockResolvedValueOnce([
+      {
+        accountId: 'local-default',
+        id: 'feed_fresh',
+        url: 'https://fresh.example.com/rss.xml',
+        title: 'Fresh',
+        lastFetchedAt: now - 1000,
+        createdAt: 1,
+      },
+      {
+        accountId: 'local-default',
+        id: 'feed_pinned',
+        url: 'https://pinned.example.com/rss.xml',
+        title: 'Pinned',
+        lastFetchedAt: 0,
+        offlineCache: true,
+        createdAt: 1,
+      },
+    ]);
+    mockedAxios.get.mockResolvedValue({
+      status: 304,
+      data: '',
+      headers: {},
+    });
+
+    const localResult = await localProvider.syncAll(
+      {
+        id: 'local-default',
+        type: 'local',
+        name: '本地 RSS',
+        authStatus: 'ready',
+        createdAt: 1,
+      },
+      null,
+      { mode: 'background' },
+    );
+    expect(localResult.syncedFeeds).toBe(2);
+    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'https://pinned.example.com/rss.xml',
+      expect.anything(),
+    );
+
+    jest.clearAllMocks();
+    mockedAxios.get.mockImplementation(async (url: string) => {
+      if (url.includes('/reader/subscriptions/export')) {
+        return {
+          status: 200,
+          data: `<opml version="2.0"><body>
+            <outline type="rss" text="Pinned" xmlUrl="https://pinned.example.com/rss.xml" htmlUrl="https://pinned.example.com/" />
+          </body></opml>`,
+          request: {
+            responseURL:
+              'https://www.inoreader.com/reader/subscriptions/export',
+          },
+        };
+      }
+      return { status: 304, data: '', headers: {} };
+    });
+    mockedAxios.post.mockResolvedValue({
+      status: 200,
+      data: '{"xjxobj":[]}',
+    });
+    (rssRepository.listFeeds as jest.Mock).mockResolvedValue([
+      {
+        accountId: 'ino-cookie',
+        id: 'feed_pinned',
+        url: 'https://pinned.example.com/rss.xml',
+        title: 'Pinned',
+        lastFetchedAt: 0,
+        offlineCache: true,
+        createdAt: 1,
+      },
+    ]);
+    (rssRepository.queryArticles as jest.Mock).mockResolvedValue([]);
+
+    await inoreaderProvider.syncAll(
+      {
+        id: 'ino-cookie',
+        type: 'inoreader',
+        name: 'Inoreader Cookie',
+        baseUrl: 'https://www.inoreader.com',
+        authStatus: 'ready',
+        createdAt: 1,
+      },
+      { cookieHeader: 'al=secret; ssid=abc' },
+      { mode: 'background' },
+    );
+
+    expect(
+      mockedAxios.get.mock.calls.some((call) =>
+        String(call[0]).includes('pinned.example.com/rss.xml'),
+      ),
+    ).toBe(true);
+  });
+
+  test('API syncAll flushes pending offline reads via edit-tag before pulling reading-list', async () => {
+    (
+      rssRepository.listArticlesPendingRemoteSync as jest.Mock
+    ).mockResolvedValueOnce([
+      {
+        accountId: 'ino-api',
+        id: 'art_1',
+        remoteId: 'tag:google.com,2005:reader/item/0000000000000001',
+        feedId: 'feed_1',
+        feedTitle: 'Demo',
+        guid: '1',
+        title: 'Offline Read',
+        link: 'https://example.com/1',
+        summary: 'Summary',
+        contentHtml: '<p>Summary</p>',
+        publishedAt: 1,
+        fetchedAt: 1,
+        isRead: true,
+        isStarred: false,
+        categories: [],
+        remoteSyncPending: true,
+      },
+    ]);
+    mockedAxios.post.mockResolvedValue({ status: 200, data: 'OK' });
+    mockedAxios.get.mockImplementation(async (url: string) => {
+      if (url.includes('subscription/list')) {
+        return { data: { subscriptions: [] } };
+      }
+      return { data: { items: [] } };
+    });
+
+    await inoreaderProvider.syncAll(
+      {
+        id: 'ino-api',
+        type: 'inoreader',
+        name: 'Inoreader API',
+        baseUrl: 'https://www.inoreader.com',
+        authStatus: 'ready',
+        createdAt: 1,
+      },
+      { accessToken: 'tok-api' },
+      { mode: 'background' },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      'https://www.inoreader.com/reader/api/0/edit-tag',
+      expect.stringContaining('0000000000000001'),
+      expect.any(Object),
+    );
+    expect(rssRepository.setArticlesRemoteSyncPending).toHaveBeenCalledWith(
+      'ino-api',
+      ['art_1'],
+      false,
+    );
   });
 });

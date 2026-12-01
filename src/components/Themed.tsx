@@ -40,6 +40,7 @@ export function useRuntimeThemeColors() {
       readingBackground: state.readingBackground,
       textContrast: state.textContrast,
       surfaceStyle: state.surfaceStyle,
+      eInkMode: state.eInkMode,
     })),
   );
   return useMemo(

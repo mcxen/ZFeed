@@ -1,7 +1,7 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
 const DATABASE_NAME = 'local-data.db';
-const DATABASE_VERSION = 5;
+const DATABASE_VERSION = 7;
 
 interface UserVersionRow {
   user_version: number;
@@ -137,6 +137,30 @@ const MIGRATIONS: DatabaseMigration[] = [
         ON rss_articles (account_id, feed_id, published_at DESC);
       CREATE INDEX rss_articles_account_read_at_idx
         ON rss_articles (account_id, read_at DESC);
+    `,
+  },
+  {
+    version: 6,
+    sql: `
+      ALTER TABLE rss_articles
+        ADD COLUMN read_sync_pending INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX rss_articles_account_pending_idx
+        ON rss_articles (account_id, read_sync_pending);
+      CREATE INDEX rss_articles_account_link_idx
+        ON rss_articles (account_id, link);
+    `,
+  },
+  {
+    version: 7,
+    sql: `
+      ALTER TABLE rss_feeds
+        ADD COLUMN offline_cache INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE rss_feeds
+        ADD COLUMN last_cached_at INTEGER;
+      ALTER TABLE rss_articles
+        ADD COLUMN is_cached INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX rss_articles_account_cache_idx
+        ON rss_articles (account_id, feed_id, is_cached, published_at DESC);
     `,
   },
 ];

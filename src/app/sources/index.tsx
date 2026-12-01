@@ -13,7 +13,7 @@ import {
   PLANNED_SOURCE_ROADMAP,
   SOURCE_PROVIDER_LIST,
 } from '@/rss/providers/registry';
-import { syncActiveSource } from '@/rss/service';
+import { syncActiveSource, USER_FEED_SYNC_OPTIONS } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
 import {
   DEFAULT_LOCAL_ACCOUNT_ID,
@@ -90,7 +90,7 @@ export default function SourcesScreen() {
     if (syncingId) return;
     setSyncingId(account.id);
     try {
-      const result = await syncActiveSource(account.id);
+      const result = await syncActiveSource(account.id, USER_FEED_SYNC_OPTIONS);
       await refreshStats();
       showToast(
         result.failedFeeds > 0

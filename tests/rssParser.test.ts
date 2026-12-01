@@ -2,6 +2,7 @@ import {
   buildArticleId,
   buildFeedId,
   discoverFeedUrlsFromHtml,
+  normalizeArticleLink,
   normalizeFeedUrl,
   parseFeedDate,
   parseFeedDocument,
@@ -28,6 +29,17 @@ describe('rss/parser URL normalization & safety', () => {
     expect(normalizeFeedUrl('javascript:alert(1)')).toBeNull();
     expect(normalizeFeedUrl('file:///etc/passwd')).toBeNull();
     expect(normalizeFeedUrl('')).toBeNull();
+  });
+
+  test('normalizes article links for Inoreader matching', () => {
+    expect(
+      normalizeArticleLink(
+        'https://www.Example.com/posts/hello/?utm_source=rss&utm_medium=feed#section',
+      ),
+    ).toBe('https://example.com/posts/hello');
+    expect(normalizeArticleLink('https://example.com/posts/hello')).toBe(
+      'https://example.com/posts/hello',
+    );
   });
 
   test('resolves safe HTTP(S) URLs against bases and strips credentials', () => {

@@ -1,0 +1,13 @@
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'com.zfeed.volumekeyscroll'
+version = '1.0.0'
+
+android {
+  namespace "com.zfeed.volumekeyscroll"
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+}

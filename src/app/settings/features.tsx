@@ -50,6 +50,8 @@ export default function FeatureSettings() {
     enableBrowseHistory,
     autoMarkReadOnOpen,
     autoRefreshOnLaunch,
+    backgroundSyncEnabled,
+    backgroundCacheArticles,
     articleRetentionDays,
     doubleTapAction,
     rsshubInstanceUrl,
@@ -71,7 +73,9 @@ export default function FeatureSettings() {
         <RNView style={styles.intro}>
           <Text style={styles.introTitle}>定制你的 RSS 阅读流程</Text>
           <Text type="secondary" style={styles.introBody}>
-            控制已读同步、启动抓取、离线保留、RSSHub 实例与正文手势。
+            支持本地 RSS、Inoreader 与 Feedly
+            在后台异步增量刷新并预缓存未读及指定订阅的文章正文。启动全量抓取、离线保留、RSSHub
+            与正文手势可在此调整。
           </Text>
         </RNView>
 
@@ -89,7 +93,7 @@ export default function FeatureSettings() {
             />
           </SettingItem>
           <SettingItem
-            label="启动时自动刷新当前订阅源"
+            label="启动时刷新首页文章列表"
             icon="refresh-outline"
             colorScheme={colorScheme}
           >
@@ -97,6 +101,30 @@ export default function FeatureSettings() {
               value={autoRefreshOnLaunch}
               onValueChange={(value) =>
                 updateSettings({ autoRefreshOnLaunch: value })
+              }
+            />
+          </SettingItem>
+          <SettingItem
+            label="后台自动增量刷新订阅"
+            icon="sync-outline"
+            colorScheme={colorScheme}
+          >
+            <ThemedSwitch
+              value={backgroundSyncEnabled}
+              onValueChange={(value) =>
+                updateSettings({ backgroundSyncEnabled: value })
+              }
+            />
+          </SettingItem>
+          <SettingItem
+            label="后台异步缓存文章正文"
+            icon="cloud-download-outline"
+            colorScheme={colorScheme}
+          >
+            <ThemedSwitch
+              value={backgroundCacheArticles}
+              onValueChange={(value) =>
+                updateSettings({ backgroundCacheArticles: value })
               }
             />
           </SettingItem>

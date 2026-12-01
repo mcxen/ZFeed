@@ -2,10 +2,11 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   Stack,
   useFocusEffect,
+  useIsFocused,
   useLocalSearchParams,
   useRouter,
 } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Alert, FlatList, View as RNView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
@@ -13,13 +14,20 @@ import { PullToRefresh } from '@/components/PullToRefresh';
 import { RssArticleCard } from '@/components/RssArticleCard';
 import { Text, useThemeColor } from '@/components/Themed';
 import {
+  computeVolumeScrollOffset,
+  useVolumeKeyScroll,
+} from '@/hooks/useVolumeKeyScroll';
+import {
+  cacheSingleFeed,
   markFeedOrAllRead,
+  setFeedOfflineCache,
   syncSingleFeed,
   toggleArticleReadState,
   toggleArticleStarState,
   unsubscribeFeed,
 } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import { useSourceStore } from '@/store/useSourceStore';
 import type { RssArticle, RssFeed } from '@/types/rss';
 import { showToast } from '@/utils/toast';
@@ -40,15 +48,28 @@ export default function FeedDetailScreen() {
   const mutedColor = useThemeColor({}, 'textSecondary');
   const dangerColor = useThemeColor({}, 'danger');
   const activeAccountId = useSourceStore((state) => state.activeAccountId);
+  const eInkMode = useSettingsStore((state) => state.eInkMode);
+  const isFocused = useIsFocused();
+  const listRef = useRef<FlatList<RssArticle>>(null);
+  const scrollMetricsRef = useRef({
+    y: 0,
+    viewportHeight: 0,
+    contentHeight: 0,
+  });
 
   const [feed, setFeed] = useState<RssFeed | null>(null);
   const [articles, setArticles] = useState<RssArticle[]>([]);
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
   const [refreshing, setRefreshing] = useState(false);
+  const [caching, setCaching] = useState(false);
+  const [cacheSummary, setCacheSummary] = useState<{
+    totalCount: number;
+    cachedCount: number;
+  } | null>(null);
 
   const loadData = useCallback(async () => {
     if (!feedId) return;
-    const [loadedFeed, loadedArticles] = await Promise.all([
+    const [loadedFeed, loadedArticles, summary] = await Promise.all([
       rssRepository.getFeedById(activeAccountId, feedId),
       rssRepository.queryArticles({
         accountId: activeAccountId,
@@ -56,9 +77,11 @@ export default function FeedDetailScreen() {
         filter: filterMode,
         limit: 200,
       }),
+      rssRepository.getFeedCacheSummary(activeAccountId, feedId),
     ]);
     setFeed(loadedFeed);
     setArticles(loadedArticles);
+    setCacheSummary(summary);
   }, [activeAccountId, feedId, filterMode]);
 
   useFocusEffect(
@@ -66,6 +89,23 @@ export default function FeedDetailScreen() {
       void loadData();
     }, [loadData]),
   );
+
+  useVolumeKeyScroll({
+    enabled: isFocused,
+    onScroll: (direction) => {
+      const { y, viewportHeight, contentHeight } = scrollMetricsRef.current;
+      const nextY = computeVolumeScrollOffset(
+        y,
+        viewportHeight,
+        contentHeight,
+        direction,
+      );
+      listRef.current?.scrollToOffset({
+        offset: nextY,
+        animated: !eInkMode,
+      });
+    },
+  });
 
   const handleRefresh = async () => {
     if (!feed || refreshing) return;
@@ -86,6 +126,35 @@ export default function FeedDetailScreen() {
     await markFeedOrAllRead({ feedId: feed.id }, activeAccountId);
     await loadData();
     showToast('已全部标为已读');
+  };
+
+  const handleCacheFeedNow = async () => {
+    if (!feed || caching) return;
+    setCaching(true);
+    showToast(`正在缓存「${feed.title}」最近文章…`);
+    try {
+      const res = await cacheSingleFeed(feed, activeAccountId);
+      await loadData();
+      showToast(
+        res.cachedArticles > 0
+          ? `缓存完成：已离线缓存 ${res.cachedArticles} 篇`
+          : '暂无需要缓存的新文章',
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '缓存失败');
+    } finally {
+      setCaching(false);
+    }
+  };
+
+  const handleToggleOfflineCache = async () => {
+    if (!feed) return;
+    const nextEnabled = !feed.offlineCache;
+    await setFeedOfflineCache(feed, nextEnabled, activeAccountId);
+    await loadData();
+    showToast(
+      nextEnabled ? '已开启后台自动离线缓存' : '已关闭后台自动离线缓存',
+    );
   };
 
   const handleUnsubscribe = () => {
@@ -115,6 +184,18 @@ export default function FeedDetailScreen() {
           headerRight: () =>
             feed ? (
               <RNView style={{ flexDirection: 'row', gap: 12 }}>
+                <BouncyButton
+                  accessibilityLabel="缓存此订阅文章"
+                  onPress={() => void handleCacheFeedNow()}
+                >
+                  <Ionicons
+                    name={
+                      caching ? 'hourglass-outline' : 'cloud-download-outline'
+                    }
+                    size={20}
+                    color={primaryColor}
+                  />
+                </BouncyButton>
                 <BouncyButton
                   accessibilityLabel="全部标为已读"
                   onPress={() => void handleMarkAllRead()}
@@ -165,11 +246,53 @@ export default function FeedDetailScreen() {
             );
           })}
         </RNView>
-        {feed?.unreadCount ? (
-          <Text type="secondary" style={styles.unreadHint}>
-            {feed.unreadCount} 篇未读
-          </Text>
-        ) : null}
+        <RNView style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {feed ? (
+            <BouncyButton
+              accessibilityLabel={
+                feed.offlineCache ? '关闭后台离线缓存' : '开启后台离线缓存'
+              }
+              onPress={() => void handleToggleOfflineCache()}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: feed.offlineCache
+                    ? `${primaryColor}1A`
+                    : cardColor,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                },
+              ]}
+            >
+              <Ionicons
+                name={
+                  feed.offlineCache ? 'cloud-done-outline' : 'bookmark-outline'
+                }
+                size={13}
+                color={feed.offlineCache ? primaryColor : mutedColor}
+              />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: feed.offlineCache ? primaryColor : mutedColor,
+                }}
+              >
+                {cacheSummary && cacheSummary.totalCount > 0
+                  ? `已缓存 ${cacheSummary.cachedCount}/${cacheSummary.totalCount}`
+                  : feed.offlineCache
+                    ? '自动缓存中'
+                    : '自动缓存'}
+              </Text>
+            </BouncyButton>
+          ) : null}
+          {feed?.unreadCount ? (
+            <Text type="secondary" style={styles.unreadHint}>
+              {feed.unreadCount} 篇未读
+            </Text>
+          ) : null}
+        </RNView>
       </RNView>
 
       <RNView style={{ flex: 1 }}>
@@ -182,8 +305,20 @@ export default function FeedDetailScreen() {
           indicatorTrackColor={borderColor}
         >
           <FlatList
+            ref={listRef}
             data={articles}
             keyExtractor={(item) => item.id}
+            onScroll={(event) => {
+              scrollMetricsRef.current.y = event.nativeEvent.contentOffset.y;
+            }}
+            onLayout={(event) => {
+              scrollMetricsRef.current.viewportHeight =
+                event.nativeEvent.layout.height;
+            }}
+            onContentSizeChange={(_w, height) => {
+              scrollMetricsRef.current.contentHeight = height;
+            }}
+            scrollEventThrottle={16}
             contentContainerStyle={{
               paddingBottom: insets.bottom + 32,
               flexGrow: articles.length === 0 ? 1 : undefined,

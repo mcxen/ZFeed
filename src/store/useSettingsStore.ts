@@ -138,10 +138,14 @@ function resolveAndroidFeedbackType(value: unknown): AndroidFeedbackType {
 export function getPressFeedbackMode(
   settings: Pick<
     AppSettings,
-    'performanceMode' | 'enablePressFeedback' | 'androidFeedbackType'
+    | 'performanceMode'
+    | 'eInkMode'
+    | 'enablePressFeedback'
+    | 'androidFeedbackType'
   >,
 ): AndroidFeedbackType | 'none' {
-  if (settings.enablePressFeedback === false) return 'none';
+  if (settings.eInkMode || settings.enablePressFeedback === false)
+    return 'none';
   if (settings.performanceMode) return 'opacity';
   return Platform.OS === 'android'
     ? resolveAndroidFeedbackType(settings.androidFeedbackType)
@@ -202,10 +206,18 @@ export interface AppSettings {
   autoMarkReadOnOpen: boolean;
   /** 启动应用时自动同步当前订阅源。 */
   autoRefreshOnLaunch: boolean;
+  /** 前台闲时自动后台增量刷新订阅（支持本地 RSS / Inoreader / Feedly）。 */
+  backgroundSyncEnabled: boolean;
+  /** 后台异步预缓存未读及指定订阅文章正文。 */
+  backgroundCacheArticles: boolean;
   /** 已读未星标文章的本地保留天数（7 ~ 365 天）。 */
   articleRetentionDays: number;
   /** 简化信息流卡片与按压效果。 */
   performanceMode: boolean;
+  /** 墨水屏模式：纯黑白高对比配色、关闭动画与按压效果。 */
+  eInkMode: boolean;
+  /** 使用设备音量键上下滚动屏幕。 */
+  volumeKeyScroll: boolean;
   /** 是否开启按压时的水波纹、缩放与透明度变化 */
   enablePressFeedback: boolean;
   /** 仅透明度和缩放模式按压时的不透明度 (0.5 ~ 1.0) */
@@ -272,8 +284,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   doubleTapAction: undefined,
   autoMarkReadOnOpen: true,
   autoRefreshOnLaunch: false,
+  backgroundSyncEnabled: true,
+  backgroundCacheArticles: true,
   articleRetentionDays: DEFAULT_ARTICLE_RETENTION_DAYS,
   performanceMode: false,
+  eInkMode: false,
+  volumeKeyScroll: false,
   enablePressFeedback: true,
   pressOpacity: 0.82,
   pressScale: 0.98,
@@ -353,6 +369,8 @@ export const useSettingsStore = create<SettingsState>()(
             nextSettings.enablePressFeedback = true;
           }
           nextSettings.performanceMode = nextSettings.performanceMode === true;
+          nextSettings.eInkMode = nextSettings.eInkMode === true;
+          nextSettings.volumeKeyScroll = nextSettings.volumeKeyScroll === true;
           nextSettings.androidFeedbackType = resolveAndroidFeedbackType(
             nextSettings.androidFeedbackType,
           );
@@ -375,6 +393,12 @@ export const useSettingsStore = create<SettingsState>()(
           }
           if (typeof nextSettings.autoRefreshOnLaunch !== 'boolean') {
             nextSettings.autoRefreshOnLaunch = false;
+          }
+          if (typeof nextSettings.backgroundSyncEnabled !== 'boolean') {
+            nextSettings.backgroundSyncEnabled = true;
+          }
+          if (typeof nextSettings.backgroundCacheArticles !== 'boolean') {
+            nextSettings.backgroundCacheArticles = true;
           }
           nextSettings.articleRetentionDays = normalizeArticleRetentionDays(
             nextSettings.articleRetentionDays,
@@ -462,6 +486,9 @@ export const useSettingsStore = create<SettingsState>()(
         // v26 adds an opt-in mode independent of the saved feedback preference.
         persistedState.performanceMode =
           version >= 26 && persistedState.performanceMode === true;
+        persistedState.eInkMode = persistedState.eInkMode === true;
+        persistedState.volumeKeyScroll =
+          persistedState.volumeKeyScroll === true;
 
         if (version < 5) {
           persistedState.enableBrowseHistory =
@@ -485,6 +512,10 @@ export const useSettingsStore = create<SettingsState>()(
           persistedState.autoMarkReadOnOpen !== false;
         persistedState.autoRefreshOnLaunch =
           persistedState.autoRefreshOnLaunch === true;
+        persistedState.backgroundSyncEnabled =
+          persistedState.backgroundSyncEnabled !== false;
+        persistedState.backgroundCacheArticles =
+          persistedState.backgroundCacheArticles !== false;
         persistedState.articleRetentionDays = normalizeArticleRetentionDays(
           persistedState.articleRetentionDays,
         );

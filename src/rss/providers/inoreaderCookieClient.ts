@@ -1,4 +1,8 @@
 import axios from 'axios';
+import {
+  type InoreaderWebArticle,
+  parseInoreaderWebArticles,
+} from './inoreaderWebArticles';
 
 export const DEFAULT_INOREADER_BASE_URL = 'https://www.inoreader.com';
 export const INOREADER_OPML_EXPORT_PATH = '/reader/subscriptions/export';
@@ -198,17 +202,18 @@ export async function markInoreaderArticleRead(
   baseUrl: string,
   cookieHeader: string,
   aid: string,
+  isRead = true,
 ): Promise<void> {
   const id = aid.trim();
   if (!id) return;
   // 网页 xajax_read_article(id, multiple_type, params, do_not_ask, unread)
   // 未传的末两参在线上编码为字面量 `*`；缺省会导致 Cloudflare/服务端 400。
   await postInoreaderXajax(baseUrl, cookieHeader, 'read_article', [
-    { [id]: 2 },
+    { [id]: isRead ? 2 : 1 },
     0,
     buildMinimalReadFeedParams(),
     '*',
-    '*',
+    isRead ? '*' : true,
   ]);
 }
 
@@ -228,7 +233,56 @@ export async function setInoreaderArticleStarred(
 }
 
 /** Inoreader 网页文章 aid 为十进制数字字符串。 */
-export function isInoreaderArticleAid(remoteId: string | undefined): boolean {
+export function isInoreaderArticleAid(
+  remoteId: string | undefined,
+): remoteId is string {
   if (!remoteId) return false;
   return /^\d{6,}$/.test(remoteId.trim());
+}
+
+export function buildPrintArticlesFeedParams(
+  unreadOnly: boolean,
+): Record<string, unknown> {
+  return {
+    ...buildMinimalReadFeedParams(),
+    view_unread: unreadOnly ? '1' : '0',
+  };
+}
+
+const PRINT_ARTICLES_MAX_PAGES = 3;
+
+export async function fetchInoreaderWebArticles(
+  baseUrl: string,
+  cookieHeader: string,
+  options: { unreadOnly?: boolean; maxPages?: number } = {},
+): Promise<InoreaderWebArticle[]> {
+  const maxPages = Math.max(1, options.maxPages ?? PRINT_ARTICLES_MAX_PAGES);
+  const collected: InoreaderWebArticle[] = [];
+  const seen = new Set<string>();
+  let seenAids: string[] = [];
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const payload = await postInoreaderXajax(
+      baseUrl,
+      cookieHeader,
+      'print_articles',
+      [
+        false,
+        seenAids,
+        buildPrintArticlesFeedParams(options.unreadOnly === true),
+      ],
+    );
+    const batch = parseInoreaderWebArticles(payload);
+    let added = 0;
+    for (const item of batch) {
+      if (seen.has(item.aid)) continue;
+      seen.add(item.aid);
+      collected.push(item);
+      added += 1;
+    }
+    if (added === 0) break;
+    seenAids = Array.from(seen);
+  }
+
+  return collected;
 }

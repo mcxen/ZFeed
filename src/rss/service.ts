@@ -11,13 +11,34 @@ import type {
   SourceAccount,
   SourceCredentials,
 } from '@/types/rss';
+import { cacheFeedArticles, type FeedCacheResult } from './articleCache';
 import { parseOpml, serializeOpml } from './opml';
 import { getSourceProvider } from './providers/registry';
 import type {
   ConnectionTestResult,
+  SourceSyncMode,
+  SourceSyncOptions,
   SubscribeOptions,
   SyncResult,
 } from './providers/types';
+
+/** 首页下拉：拉正文并刷新列表，已读回写走后台。 */
+export const USER_FEED_SYNC_OPTIONS: SourceSyncOptions = {
+  mode: 'full',
+  skipRemotePush: true,
+};
+
+/** 进程内闲时同步：轻量拉未读集合 + 回写待上传已读，不刷新 UI。 */
+export const BACKGROUND_SOURCE_SYNC_OPTIONS: SourceSyncOptions = {
+  mode: 'background',
+};
+
+type InflightSync = {
+  mode: SourceSyncMode;
+  promise: Promise<SyncResult>;
+};
+
+const inflightByAccount = new Map<string, InflightSync>();
 
 async function resolveContext(accountId?: string): Promise<{
   account: SourceAccount;
@@ -45,11 +66,40 @@ export async function testSourceConnection(
 
 export async function syncActiveSource(
   accountId?: string,
+  options?: SourceSyncOptions,
 ): Promise<SyncResult> {
   const { account, credentials } = await resolveContext(accountId);
+  const requested: SourceSyncMode =
+    options?.mode === 'background' ? 'background' : 'full';
+
+  for (;;) {
+    const existing = inflightByAccount.get(account.id);
+    if (existing) {
+      if (requested !== 'full' || existing.mode === 'full') {
+        return existing.promise;
+      }
+      await existing.promise.catch(() => undefined);
+      continue;
+    }
+
+    const promise = runSourceSync(account, credentials, options).finally(() => {
+      if (inflightByAccount.get(account.id)?.promise === promise) {
+        inflightByAccount.delete(account.id);
+      }
+    });
+    inflightByAccount.set(account.id, { mode: requested, promise });
+    return promise;
+  }
+}
+
+async function runSourceSync(
+  account: SourceAccount,
+  credentials: SourceCredentials | null,
+  options?: SourceSyncOptions,
+): Promise<SyncResult> {
   const provider = getSourceProvider(account.type);
   try {
-    const result = await provider.syncAll(account, credentials);
+    const result = await provider.syncAll(account, credentials, options);
     useSourceStore.getState().updateAccountStatus(account.id, {
       authStatus: 'ready',
       lastSyncedAt: Date.now(),
@@ -236,4 +286,25 @@ export async function exportAccountOpml(accountId?: string): Promise<string> {
   const { account } = await resolveContext(accountId);
   const feeds = await rssRepository.listFeeds(account.id);
   return serializeOpml(feeds, `知新 (ZFeed) · ${account.name}`);
+}
+
+export async function setFeedOfflineCache(
+  feed: Pick<RssFeed, 'accountId' | 'id'>,
+  enabled: boolean,
+  accountId?: string,
+): Promise<void> {
+  const resolvedAccountId = accountId ?? feed.accountId;
+  await rssRepository.setFeedOfflineCache(resolvedAccountId, feed.id, enabled);
+}
+
+export async function cacheSingleFeed(
+  feed: RssFeed,
+  accountId?: string,
+  options: { limit?: number } = {},
+): Promise<FeedCacheResult> {
+  const resolvedAccountId = accountId ?? feed.accountId;
+  return cacheFeedArticles(resolvedAccountId, feed, {
+    limit: options.limit,
+    syncFeed: () => syncSingleFeed(feed, resolvedAccountId),
+  });
 }

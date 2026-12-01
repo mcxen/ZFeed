@@ -70,6 +70,7 @@ jest.mock('expo-sqlite', () => ({
 beforeEach(async () => {
   await rssRepository.clearAccountData('local-default');
   await rssRepository.clearAccountData('feedly-1');
+  await rssRepository.clearAccountData('ino-cookie');
 });
 
 afterAll(async () => {
@@ -78,7 +79,7 @@ afterAll(async () => {
   }
 });
 
-describe('rssRepository with real SQLite migrations (v1..v5)', () => {
+describe('rssRepository with real SQLite migrations (v1..v6)', () => {
   test('does not auto-seed feeds until onboarding completes', async () => {
     expect(await rssRepository.needsLocalFeedOnboarding('local-default')).toBe(
       true,
@@ -395,5 +396,228 @@ describe('rssRepository with real SQLite migrations (v1..v5)', () => {
         filter: 'history',
       }),
     ).toEqual([]);
+  });
+
+  test('keeps pending local read when applying Inoreader remote flags', async () => {
+    await rssRepository.upsertFeed({
+      accountId: 'ino-cookie',
+      id: 'feed_ino',
+      url: 'https://example.com/rss.xml',
+      title: 'Demo',
+      createdAt: 1,
+    });
+    await rssRepository.upsertArticles('ino-cookie', [
+      {
+        accountId: 'ino-cookie',
+        id: 'art_pending',
+        feedId: 'feed_ino',
+        feedTitle: 'Demo',
+        guid: 'g1',
+        title: 'Pending Read',
+        link: 'https://example.com/post-1',
+        summary: 's',
+        contentHtml: '<p>s</p>',
+        publishedAt: 1,
+        fetchedAt: 1,
+        isRead: false,
+        isStarred: false,
+        categories: [],
+      },
+      {
+        accountId: 'ino-cookie',
+        id: 'art_plain',
+        feedId: 'feed_ino',
+        feedTitle: 'Demo',
+        guid: 'g2',
+        title: 'Plain',
+        link: 'https://example.com/post-2',
+        summary: 's',
+        contentHtml: '<p>s</p>',
+        publishedAt: 2,
+        fetchedAt: 2,
+        isRead: false,
+        isStarred: false,
+        categories: [],
+      },
+    ]);
+
+    await rssRepository.setArticlesRead('ino-cookie', ['art_pending'], true);
+    await rssRepository.setArticlesRemoteSyncPending(
+      'ino-cookie',
+      ['art_pending'],
+      true,
+    );
+    await rssRepository.bindArticleRemoteIds('ino-cookie', [
+      { id: 'art_pending', remoteId: '51331500698' },
+      { id: 'art_plain', remoteId: '51331500699' },
+    ]);
+    await rssRepository.applyRemoteReadIfNotPending('ino-cookie', [
+      { id: 'art_pending', isRead: false },
+      { id: 'art_plain', isRead: true },
+    ]);
+
+    const pending = await rssRepository.getArticleById(
+      'ino-cookie',
+      'art_pending',
+    );
+    const plain = await rssRepository.getArticleById('ino-cookie', 'art_plain');
+    expect(pending).toMatchObject({
+      remoteId: '51331500698',
+      isRead: true,
+      remoteSyncPending: true,
+    });
+    expect(plain).toMatchObject({
+      remoteId: '51331500699',
+      isRead: true,
+      remoteSyncPending: false,
+    });
+    expect(
+      (await rssRepository.listArticlesPendingRemoteSync('ino-cookie')).map(
+        (item) => item.id,
+      ),
+    ).toEqual(['art_pending']);
+
+    await rssRepository.deleteArticles('ino-cookie', ['art_plain']);
+    expect(
+      await rssRepository.getArticleById('ino-cookie', 'art_plain'),
+    ).toBeNull();
+    expect(
+      await rssRepository.getArticleById('ino-cookie', 'art_pending'),
+    ).not.toBeNull();
+  });
+
+  test('supports per-feed offlineCache pinning, partial cache queries, and preserves offlineCache across upsertFeed', async () => {
+    const now = Date.now();
+    await rssRepository.upsertFeed({
+      accountId: 'local-default',
+      id: 'feed_pin',
+      url: 'https://pin.example.com/rss.xml',
+      title: 'Pinned Feed',
+      createdAt: now,
+    });
+    await rssRepository.setFeedOfflineCache('local-default', 'feed_pin', true);
+
+    // Simulating a remote/OPML upsert without specifying offlineCache must keep it enabled.
+    await rssRepository.upsertFeed({
+      accountId: 'local-default',
+      id: 'feed_pin',
+      url: 'https://pin.example.com/rss.xml',
+      title: 'Pinned Feed Renamed',
+      createdAt: now,
+    });
+
+    const pinnedFeeds =
+      await rssRepository.listOfflineCacheFeeds('local-default');
+    expect(pinnedFeeds.map((f) => f.id)).toEqual(['feed_pin']);
+    expect(pinnedFeeds[0]?.title).toBe('Pinned Feed Renamed');
+    expect(pinnedFeeds[0]?.offlineCache).toBe(true);
+
+    await rssRepository.upsertArticles('local-default', [
+      {
+        accountId: 'local-default',
+        id: 'art_c1',
+        feedId: 'feed_pin',
+        feedTitle: 'Pinned Feed Renamed',
+        guid: 'g1',
+        title: 'Needs Cache',
+        link: 'https://pin.example.com/1',
+        summary: 'Short',
+        contentHtml: '<p>Short</p>',
+        publishedAt: now,
+        fetchedAt: now,
+        isRead: false,
+        isStarred: false,
+        categories: [],
+      },
+    ]);
+
+    const needing = await rssRepository.listArticlesNeedingCache(
+      'local-default',
+      { feedId: 'feed_pin', limit: 10 },
+    );
+    expect(needing.map((a) => a.id)).toEqual(['art_c1']);
+
+    await rssRepository.updateArticleCachedContent(
+      'local-default',
+      'art_c1',
+      '<p>Full cached content from webpage that is longer than short</p>',
+      'https://pin.example.com/cover.png',
+    );
+
+    const summary = await rssRepository.getFeedCacheSummary(
+      'local-default',
+      'feed_pin',
+    );
+    expect(summary).toEqual({ totalCount: 1, cachedCount: 1 });
+    const cachedArt = await rssRepository.getArticleById(
+      'local-default',
+      'art_c1',
+    );
+    expect(cachedArt?.isCached).toBe(true);
+    expect(cachedArt?.coverImage).toBe('https://pin.example.com/cover.png');
+  });
+
+  test('syncRemoteFlags preserves local isRead while read_sync_pending is 1', async () => {
+    const now = Date.now();
+    await rssRepository.upsertArticles('ino-cookie', [
+      {
+        accountId: 'ino-cookie',
+        id: 'art_pending_keep',
+        remoteId: 'item-keep',
+        feedId: 'feed_r',
+        feedTitle: 'Remote Feed',
+        guid: 'item-keep',
+        title: 'Pending Keep',
+        link: 'https://remote.example.com/keep',
+        summary: 'Summary',
+        contentHtml: '<p>Body</p>',
+        publishedAt: now,
+        fetchedAt: now,
+        isRead: false,
+        isStarred: false,
+        categories: [],
+      },
+    ]);
+    await rssRepository.setArticlesRead(
+      'ino-cookie',
+      ['art_pending_keep'],
+      true,
+    );
+    await rssRepository.setArticlesRemoteSyncPending(
+      'ino-cookie',
+      ['art_pending_keep'],
+      true,
+    );
+
+    await rssRepository.upsertArticles(
+      'ino-cookie',
+      [
+        {
+          accountId: 'ino-cookie',
+          id: 'art_pending_keep',
+          remoteId: 'item-keep',
+          feedId: 'feed_r',
+          feedTitle: 'Remote Feed',
+          guid: 'item-keep',
+          title: 'Pending Keep',
+          link: 'https://remote.example.com/keep',
+          summary: 'Summary',
+          contentHtml: '<p>Body</p>',
+          publishedAt: now,
+          fetchedAt: now,
+          isRead: false,
+          isStarred: false,
+          categories: [],
+        },
+      ],
+      { syncRemoteFlags: true },
+    );
+
+    const saved = await rssRepository.getArticleById(
+      'ino-cookie',
+      'art_pending_keep',
+    );
+    expect(saved?.isRead).toBe(true);
+    expect(saved?.remoteSyncPending).toBe(true);
   });
 });

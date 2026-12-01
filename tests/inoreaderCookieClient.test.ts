@@ -1,9 +1,11 @@
 import axios from 'axios';
+import { normalizeArticleLink } from '../src/rss/parser';
 import {
   buildMinimalReadFeedParams,
   buildXajaxBody,
   encodeXajaxArg,
   fetchInoreaderOpml,
+  fetchInoreaderWebArticles,
   isInoreaderArticleAid,
   isInoreaderOpmlBody,
   looksLikeInoreaderLoginHtml,
@@ -12,6 +14,11 @@ import {
   resolveInoreaderAuthMode,
   setInoreaderArticleStarred,
 } from '../src/rss/providers/inoreaderCookieClient';
+import {
+  matchInoreaderWebArticles,
+  parseInoreaderWebArticles,
+} from '../src/rss/providers/inoreaderWebArticles';
+import type { RssArticle } from '../src/types/rss';
 
 jest.mock('axios', () => ({
   __esModule: true,
@@ -171,5 +178,135 @@ describe('cookie HTTP calls', () => {
     expect(favCall[0]).toContain('xjxfun=set_fav');
     expect(favCall[1]).toContain(encodeURIComponent('S51331500698'));
     expect(favCall[1]).toContain(encodeURIComponent('N1'));
+  });
+
+  test('mark unread encodes value 1 and unread=true', async () => {
+    mockedAxios.post.mockResolvedValue({
+      status: 200,
+      data: '{"xjxobj":[]}',
+    });
+    await markInoreaderArticleRead(
+      'https://www.inoreader.com',
+      'al=secret; ssid=1',
+      '51331500698',
+      false,
+    );
+    const body = mockedAxios.post.mock.calls[0][1] as string;
+    expect(body).toContain(encodeURIComponent('"51331500698":1'));
+    expect(body).toContain(`xjxargs[]=${encodeURIComponent('Btrue')}`);
+  });
+
+  test('fetchInoreaderWebArticles pages print_articles and parses data-aid cards', async () => {
+    const printHtml = `<div class="ar article_unreaded" data-aid="51331500698" data-fid="444" data-read="0" data-fav="1"><a class="article_title_link" href="https://blog.dev/posts/hello?utm_source=rss">Hello</a></div>`;
+    mockedAxios.post
+      .mockResolvedValueOnce({
+        status: 200,
+        data: JSON.stringify({
+          xjxobj: [{ cmd: 'as', prop: 'innerHTML', data: printHtml }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: '{"xjxobj":[]}',
+      });
+
+    const items = await fetchInoreaderWebArticles(
+      'https://www.inoreader.com',
+      'al=secret; ssid=1',
+      { unreadOnly: true, maxPages: 3 },
+    );
+    expect(items).toEqual([
+      expect.objectContaining({
+        aid: '51331500698',
+        fid: '444',
+        title: 'Hello',
+        isRead: false,
+        isStarred: true,
+      }),
+    ]);
+    expect(normalizeArticleLink(items[0].link)).toBe(
+      'https://blog.dev/posts/hello',
+    );
+    expect(mockedAxios.post.mock.calls[0][0]).toContain(
+      'xjxfun=print_articles',
+    );
+    expect(mockedAxios.post.mock.calls[0][1]).toContain('print_articles');
+    expect(mockedAxios.post.mock.calls[0][1]).not.toContain('xjxargs%5B%5D=');
+  });
+});
+
+describe('inoreader web article matching', () => {
+  test('parses xajax HTML and matches local RSS by canonical link', () => {
+    const payload = {
+      xjxobj: [
+        {
+          cmd: 'as',
+          data: `<div class="ar" data-aid="51331500698" data-read="0" data-fav="0"><a class="article_title_link" href="https://www.example.com/post-1?utm_source=rss">First Post</a></div>`,
+        },
+      ],
+    };
+    const web = parseInoreaderWebArticles(payload);
+    expect(web).toHaveLength(1);
+
+    const local: RssArticle[] = [
+      {
+        accountId: 'ino-cookie',
+        id: 'local-article',
+        feedId: 'feed_demo',
+        feedTitle: 'Demo',
+        guid: 'item-1',
+        title: 'First Post',
+        link: 'https://example.com/post-1/',
+        summary: 's',
+        contentHtml: '<p>s</p>',
+        publishedAt: 1,
+        fetchedAt: 1,
+        isRead: false,
+        isStarred: false,
+        categories: [],
+      },
+    ];
+    expect(matchInoreaderWebArticles(local, web)).toEqual([
+      {
+        local: local[0],
+        web: expect.objectContaining({ aid: '51331500698' }),
+      },
+    ]);
+  });
+
+  test('matches local articles by Inoreader aid when links differ', () => {
+    const web = parseInoreaderWebArticles({
+      xjxobj: [
+        {
+          cmd: 'as',
+          data: `<div class="ar" data-aid="51331500698" data-read="0" data-fav="0"><a class="article_title_link" href="https://other.example/p">First Post</a></div>`,
+        },
+      ],
+    });
+    const local: RssArticle[] = [
+      {
+        accountId: 'ino-cookie',
+        id: 'local-article',
+        remoteId: '51331500698',
+        feedId: 'feed_demo',
+        feedTitle: 'Demo',
+        guid: 'item-1',
+        title: 'First Post',
+        link: 'https://example.com/post-1',
+        summary: 's',
+        contentHtml: '<p>s</p>',
+        publishedAt: 1,
+        fetchedAt: 1,
+        isRead: false,
+        isStarred: false,
+        categories: [],
+      },
+    ];
+    expect(matchInoreaderWebArticles(local, web)).toEqual([
+      {
+        local: local[0],
+        web: expect.objectContaining({ aid: '51331500698' }),
+      },
+    ]);
   });
 });

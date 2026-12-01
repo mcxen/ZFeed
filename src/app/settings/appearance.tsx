@@ -77,6 +77,8 @@ export default function AppearanceSettings() {
   const {
     fontSizeScale,
     performanceMode,
+    eInkMode,
+    volumeKeyScroll,
     lineHeightScale,
     primaryColor,
     readingBackground,
@@ -147,6 +149,35 @@ export default function AppearanceSettings() {
           </SettingItem>
           <Text type="secondary" style={styles.performanceHint}>
             精简信息流卡片与按压效果，打开正文时跳过标题动画。
+          </Text>
+          <SettingItem
+            label="墨水屏模式"
+            icon="tablet-portrait-outline"
+            colorScheme={colorScheme}
+          >
+            <ThemedSwitch
+              accessibilityLabel="墨水屏模式"
+              accessibilityHint="纯白黑高对比配色，关闭按压与翻页动画"
+              value={eInkMode}
+              onValueChange={(value) => updateSettings({ eInkMode: value })}
+            />
+          </SettingItem>
+          <SettingItem
+            label="音量键滚动屏幕"
+            icon="volume-medium-outline"
+            colorScheme={colorScheme}
+          >
+            <ThemedSwitch
+              accessibilityLabel="音量键滚动屏幕"
+              accessibilityHint="在阅读文章与信息流时使用设备音量键上下翻页"
+              value={volumeKeyScroll}
+              onValueChange={(value) =>
+                updateSettings({ volumeKeyScroll: value })
+              }
+            />
+          </SettingItem>
+          <Text type="secondary" style={styles.performanceHint}>
+            墨水屏模式会启用纯黑白高对比配色并禁用过渡动画；开启音量键滚动后，阅读正文与列表时按音量加减即可上下翻页。
           </Text>
         </Section>
 

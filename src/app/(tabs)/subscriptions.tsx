@@ -36,10 +36,13 @@ import { normalizeFeedUrl, resolveSafeHttpUrl } from '@/rss/parser';
 import { getSourceProvider } from '@/rss/providers/registry';
 import { normalizeRsshubInstance, resolveUserFeedInput } from '@/rss/rsshub';
 import {
+  cacheSingleFeed,
   markFeedOrAllRead,
+  setFeedOfflineCache,
   subscribeFeed,
   syncActiveSource,
   syncSingleFeed,
+  USER_FEED_SYNC_OPTIONS,
   unsubscribeFeed,
 } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
@@ -124,7 +127,10 @@ export default function SubscriptionsScreen() {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      const result = await syncActiveSource(activeAccountId);
+      const result = await syncActiveSource(
+        activeAccountId,
+        USER_FEED_SYNC_OPTIONS,
+      );
       await loadFeeds();
       showToast(
         result.failedFeeds > 0
@@ -396,9 +402,21 @@ export default function SubscriptionsScreen() {
                         </RNView>
 
                         <RNView style={styles.feedCopy}>
-                          <Text style={styles.feedTitle} numberOfLines={1}>
-                            {feed.title}
-                          </Text>
+                          <RNView style={styles.feedTitleRow}>
+                            <Text
+                              style={[styles.feedTitle, { flexShrink: 1 }]}
+                              numberOfLines={1}
+                            >
+                              {feed.title}
+                            </Text>
+                            {feed.offlineCache ? (
+                              <Ionicons
+                                name="cloud-done-outline"
+                                size={14}
+                                color={primaryColor}
+                              />
+                            ) : null}
+                          </RNView>
                           <Text
                             type="secondary"
                             style={[
@@ -612,6 +630,52 @@ export default function SubscriptionsScreen() {
                   },
                 },
                 {
+                  key: 'cache-now',
+                  icon: 'cloud-download-outline',
+                  label: '立即缓存此订阅（最近 20 篇）',
+                  onPress: () => {
+                    const target = menuFeed;
+                    showToast(`正在后台缓存「${target.title}」…`);
+                    void cacheSingleFeed(target, activeAccountId)
+                      .then(async (res) => {
+                        await loadFeeds();
+                        showToast(
+                          res.cachedArticles > 0
+                            ? `已缓存 ${res.cachedArticles} 篇文章`
+                            : '暂无需要缓存的新文章',
+                        );
+                      })
+                      .catch((error) => {
+                        showToast(
+                          error instanceof Error ? error.message : '缓存失败',
+                        );
+                      });
+                  },
+                },
+                {
+                  key: 'toggle-offline-cache',
+                  icon: menuFeed.offlineCache
+                    ? 'cloud-done-outline'
+                    : 'bookmark-outline',
+                  label: menuFeed.offlineCache
+                    ? '关闭后台自动离线缓存'
+                    : '开启后台自动离线缓存',
+                  onPress: async () => {
+                    const nextEnabled = !menuFeed.offlineCache;
+                    await setFeedOfflineCache(
+                      menuFeed,
+                      nextEnabled,
+                      activeAccountId,
+                    );
+                    await loadFeeds();
+                    showToast(
+                      nextEnabled
+                        ? `已为「${menuFeed.title}」开启后台离线缓存`
+                        : `已关闭「${menuFeed.title}」后台离线缓存`,
+                    );
+                  },
+                },
+                {
                   key: 'mark-read',
                   icon: 'checkmark-done-outline',
                   label: '将此源全部标为已读',
@@ -735,6 +799,7 @@ const styles = StyleSheet.create({
   },
   feedAvatarText: { fontSize: 16, fontWeight: '700' },
   feedCopy: { flex: 1, gap: 2 },
+  feedTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   feedTitle: { fontSize: 15, fontWeight: '600' },
   feedMeta: { fontSize: 12 },
   moreBtn: { padding: 6 },
