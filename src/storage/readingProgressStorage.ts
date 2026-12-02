@@ -4,7 +4,7 @@ import type { StateStorage } from 'zustand/middleware';
 import type { ReadingProgressEntry } from '@/utils/readingProgress';
 
 export const READING_PROGRESS_STORE_VERSION = 1;
-export const MAX_PROGRESS_ENTRIES = 100;
+export const MAX_PROGRESS_ENTRIES = 500;
 const MAX_CONTENT_KEY_LENGTH = 256;
 const MAX_SNAPSHOT_LENGTH = 128 * 1024;
 const LEGACY_STORAGE_KEY = 'progress-storage';

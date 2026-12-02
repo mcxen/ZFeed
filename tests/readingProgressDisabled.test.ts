@@ -12,6 +12,9 @@ import { useReadingProgress } from '../src/hooks/useReadingProgress';
 import { readingProgressStorage } from '../src/storage/readingProgressStorage';
 import { useProgressStore } from '../src/store/useProgressStore';
 
+jest.mock('../src/constants/readingProgress', () => ({
+  ENABLE_READING_PROGRESS: false,
+}));
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => undefined),

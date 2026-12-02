@@ -16,7 +16,9 @@ import PagerView, {
 import Animated, {
   runOnJS,
   useAnimatedScrollHandler,
+  useAnimatedStyle,
   useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
@@ -30,6 +32,7 @@ import {
   useDetailNavigationHeight,
 } from '@/components/DetailNavigationHeader';
 import { MoreActionsButton } from '@/components/MoreActionsButton';
+import { ReadingProgressNotice } from '@/components/ReadingProgressNotice';
 import { ReadingScrollIndicator } from '@/components/ReadingScrollIndicator';
 import { ReadingScrollViewport } from '@/components/ReadingScrollViewport';
 import { ShareMenu } from '@/components/ShareMenu';
@@ -37,6 +40,7 @@ import { Text, useRuntimeThemeColors } from '@/components/Themed';
 import { contentExportHref } from '@/features/content-export/entry';
 import { ZhihuContent } from '@/features/rich-content';
 import { useDoubleTapAction } from '@/hooks/useDoubleTapAction';
+import { useReadingContentMeasurement } from '@/hooks/useReadingContentMeasurement';
 import { useReadingProgress } from '@/hooks/useReadingProgress';
 import {
   computeVolumeScrollOffset,
@@ -78,6 +82,7 @@ function ArticleReaderPage({
 
   const [article, setArticle] = useState<RssArticle | null>(null);
   const [loading, setLoading] = useState(true);
+  const [contentLayoutReady, setContentLayoutReady] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
   const [collapsedHeader, setCollapsedHeader] = useState(false);
   /** 下滚时底栏收拢到左侧，只保留主操作岛。 */
@@ -85,6 +90,7 @@ function ArticleReaderPage({
 
   const scrollRef =
     useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
+  const scrollContentRef = useRef<React.ComponentRef<typeof RNView>>(null);
   const viewportRef = useRef<React.ComponentRef<typeof RNView>>(null);
   const lastScrollYRef = useRef(0);
   const scrollY = useSharedValue(0);
@@ -92,11 +98,13 @@ function ArticleReaderPage({
   const contentHeight = useSharedValue(0);
   const edgePull = useSharedValue(0);
   const headerProgress = useSharedValue(0);
+  const headerHideProgress = useSharedValue(0);
   const markedReadRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setContentLayoutReady(false);
     markedReadRef.current = false;
     void rssRepository
       .getArticleById(activeAccountId, articleId)
@@ -155,19 +163,6 @@ function ArticleReaderPage({
     onRead: handleToggleRead,
   });
 
-  const {
-    onScroll: onProgressScroll,
-    onContentSizeChange: onProgressContentSizeChange,
-    onLayout: onProgressLayout,
-  } = useReadingProgress({
-    contentKey: article ? `rss:${activeAccountId}:${article.id}` : '',
-    enabled: Boolean(article) && active,
-    ready: Boolean(article) && active,
-    scrollRef: scrollRef as unknown as React.RefObject<{
-      scrollTo: (options: { y: number; animated: boolean }) => void;
-    }>,
-  });
-
   const updateChromeFromScroll = useCallback((y: number) => {
     const previous = lastScrollYRef.current;
     lastScrollYRef.current = y;
@@ -182,6 +177,81 @@ function ArticleReaderPage({
     if (delta > 4) setChromeCompact(true);
     else if (delta < -4) setChromeCompact(false);
   }, []);
+
+  const bodyHtml = useMemo(() => {
+    if (!article) return '';
+    return (
+      article.contentHtml.trim() ||
+      plainTextToHtml(article.summary.trim() || article.title)
+    );
+  }, [article]);
+
+  const layoutSource = useMemo(
+    () => (article ? { id: article.id, bodyHtml } : undefined),
+    [article, bodyHtml],
+  );
+  const progressEnabled = Boolean(article) && active;
+  const progressReady = progressEnabled && contentLayoutReady;
+
+  const handleProgrammaticScroll = useCallback(
+    (offset: number) => {
+      lastScrollYRef.current = offset;
+      scrollY.value = offset;
+      headerProgress.value = Math.min(1, Math.max(0, (offset - 64) / 96));
+      setCollapsedHeader(offset > 72);
+      setChromeCompact(false);
+    },
+    [headerProgress, scrollY],
+  );
+
+  useEffect(() => {
+    const target = chromeCompact ? 1 : 0;
+    headerHideProgress.value = eInkMode
+      ? target
+      : withTiming(target, { duration: 200 });
+  }, [chromeCompact, eInkMode, headerHideProgress]);
+
+  const headerWrapStyle = useAnimatedStyle(
+    () => ({
+      opacity: 1 - headerHideProgress.value,
+      transform: [
+        { translateY: -headerHideProgress.value * (insets.top + navHeight) },
+      ],
+    }),
+    [headerHideProgress, insets.top, navHeight],
+  );
+
+  const {
+    beginContentMeasurement,
+    commitProgress,
+    dismissRestoreNotice,
+    onScroll: onProgressScroll,
+    onContentSizeChange: onProgressContentSizeChange,
+    onLayout: onProgressLayout,
+    restoredOffset,
+    scrollToTop,
+  } = useReadingProgress({
+    contentKey: article ? `rss:${activeAccountId}:${article.id}` : '',
+    enabled: progressEnabled,
+    ready: progressReady,
+    layoutSource,
+    onProgrammaticScroll: handleProgrammaticScroll,
+    scrollRef: scrollRef as unknown as React.RefObject<{
+      scrollTo: (options: { y: number; animated: boolean }) => void;
+    }>,
+  });
+
+  const handleContentSizeChange = useReadingContentMeasurement({
+    enabled: progressEnabled,
+    ready: progressReady,
+    contentRef: scrollContentRef,
+    beginMeasurement: beginContentMeasurement,
+    onContentSizeChange: onProgressContentSizeChange,
+  });
+
+  useEffect(() => {
+    if (!focused) commitProgress();
+  }, [focused, commitProgress]);
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -211,14 +281,6 @@ function ArticleReaderPage({
     () => resolveSafeHttpUrl(article?.link),
     [article?.link],
   );
-
-  const bodyHtml = useMemo(() => {
-    if (!article) return '';
-    return (
-      article.contentHtml.trim() ||
-      plainTextToHtml(article.summary.trim() || article.title)
-    );
-  }, [article]);
 
   useVolumeKeyScroll({
     enabled: active && focused && !loading && Boolean(article),
@@ -259,17 +321,23 @@ function ArticleReaderPage({
 
   return (
     <RNView style={[styles.container, { backgroundColor: colors.background }]}>
-      <DetailNavigationHeader
-        title={article.title}
-        collapsed={collapsedHeader}
-        progress={headerProgress}
-        onBack={() => router.back()}
-        onTitlePress={() =>
-          scrollRef.current?.scrollTo({ y: 0, animated: !eInkMode })
-        }
-        onMore={() => setShareVisible(true)}
-        floatingActions
-      />
+      <Animated.View
+        pointerEvents={chromeCompact ? 'none' : 'box-none'}
+        style={[styles.headerWrap, headerWrapStyle]}
+      >
+        <DetailNavigationHeader
+          title={article.title}
+          collapsed={collapsedHeader}
+          progress={headerProgress}
+          onBack={() => router.back()}
+          onTitlePress={() => {
+            dismissRestoreNotice();
+            scrollRef.current?.scrollTo({ y: 0, animated: !eInkMode });
+          }}
+          onMore={() => setShareVisible(true)}
+          floatingActions
+        />
+      </Animated.View>
 
       <ReadingScrollViewport
         ref={viewportRef}
@@ -291,59 +359,67 @@ function ArticleReaderPage({
             }}
             onContentSizeChange={(width, height) => {
               contentHeight.value = height;
-              onProgressContentSizeChange(width, height);
-            }}
-            contentContainerStyle={{
-              paddingTop: insets.top + navHeight + 8,
-              paddingBottom: insets.bottom + CONTENT_ACTION_BAR_HEIGHT + 44,
-              paddingHorizontal: 16,
+              handleContentSizeChange(width, height);
             }}
           >
-            <BouncyButton
-              onPress={() =>
-                router.push(
-                  `/feed/${encodeURIComponent(article.feedId)}` as Href,
-                )
-              }
-              style={styles.feedPillWrap}
+            <RNView
+              ref={scrollContentRef}
+              collapsable={false}
+              style={{
+                paddingTop: insets.top + navHeight + 8,
+                paddingBottom: insets.bottom + CONTENT_ACTION_BAR_HEIGHT + 44,
+                paddingHorizontal: 16,
+              }}
             >
-              <RNView
-                style={[
-                  styles.feedPill,
-                  { backgroundColor: `${colors.primary}16` },
-                ]}
+              <BouncyButton
+                onPress={() =>
+                  router.push(
+                    `/feed/${encodeURIComponent(article.feedId)}` as Href,
+                  )
+                }
+                style={styles.feedPillWrap}
               >
-                <Ionicons name="logo-rss" size={13} color={colors.primary} />
-                <Text style={[styles.feedPillText, { color: colors.primary }]}>
-                  {article.feedTitle}
+                <RNView
+                  style={[
+                    styles.feedPill,
+                    { backgroundColor: `${colors.primary}16` },
+                  ]}
+                >
+                  <Ionicons name="logo-rss" size={13} color={colors.primary} />
+                  <Text
+                    style={[styles.feedPillText, { color: colors.primary }]}
+                  >
+                    {article.feedTitle}
+                  </Text>
+                </RNView>
+              </BouncyButton>
+
+              <Text style={styles.articleTitle}>{article.title}</Text>
+
+              <RNView style={styles.articleMeta}>
+                {article.author ? (
+                  <Text type="secondary" style={styles.metaText}>
+                    {article.author} ·{' '}
+                  </Text>
+                ) : null}
+                <Text type="secondary" style={styles.metaText}>
+                  {formatDateTime(Math.floor(article.publishedAt / 1000))}
                 </Text>
               </RNView>
-            </BouncyButton>
 
-            <Text style={styles.articleTitle}>{article.title}</Text>
+              <RNView
+                style={[styles.divider, { backgroundColor: colors.divider }]}
+              />
 
-            <RNView style={styles.articleMeta}>
-              {article.author ? (
-                <Text type="secondary" style={styles.metaText}>
-                  {article.author} ·{' '}
-                </Text>
-              ) : null}
-              <Text type="secondary" style={styles.metaText}>
-                {formatDateTime(Math.floor(article.publishedAt / 1000))}
-              </Text>
+              <ZhihuContent
+                objectId={article.id}
+                type="article"
+                content={bodyHtml}
+                selectable
+                suppressDoubleTapSelection={isDoubleTapEnabled}
+                onLayoutReady={() => setContentLayoutReady(true)}
+              />
             </RNView>
-
-            <RNView
-              style={[styles.divider, { backgroundColor: colors.divider }]}
-            />
-
-            <ZhihuContent
-              objectId={article.id}
-              type="article"
-              content={bodyHtml}
-              selectable
-              suppressDoubleTapSelection={isDoubleTapEnabled}
-            />
           </Animated.ScrollView>
         </GestureDetector>
       </ReadingScrollViewport>
@@ -355,6 +431,12 @@ function ArticleReaderPage({
         edgePull={edgePull}
         top={insets.top + navHeight + 6}
         bottom={insets.bottom + CONTENT_ACTION_BAR_HEIGHT + 24}
+      />
+
+      <ReadingProgressNotice
+        visible={restoredOffset !== null && restoredOffset > 0}
+        onBackToTop={scrollToTop}
+        onDismiss={dismissRestoreNotice}
       />
 
       <ContentActionBar
@@ -554,6 +636,13 @@ export default function ArticleDetailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  headerWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 50,
+  },
   centered: {
     flex: 1,
     alignItems: 'center',

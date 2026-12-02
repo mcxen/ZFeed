@@ -99,17 +99,21 @@ test('serializes concurrent saves so a slower earlier write cannot overwrite the
 });
 
 test('keeps only the newest valid bounded entries when importing old data', () => {
+  const totalEntries = MAX_PROGRESS_ENTRIES + 20;
   const progress = Object.fromEntries(
-    Array.from({ length: 120 }, (_, index) => [
+    Array.from({ length: totalEntries }, (_, index) => [
       `answer:${index}`,
       { offset: index, updatedAt: index, extra: 'synthetic-private-detail' },
     ]),
   );
-  progress.invalid = { offset: -1, updatedAt: 200, extra: '' };
+  progress.invalid = { offset: -1, updatedAt: totalEntries + 100, extra: '' };
   const normalized = normalizeReadingProgress(progress);
   expect(Object.keys(normalized)).toHaveLength(MAX_PROGRESS_ENTRIES);
   expect(normalized['answer:0']).toBeUndefined();
-  expect(normalized['answer:119']).toEqual({ offset: 119, updatedAt: 119 });
+  expect(normalized[`answer:${totalEntries - 1}`]).toEqual({
+    offset: totalEntries - 1,
+    updatedAt: totalEntries - 1,
+  });
   expect(normalized.invalid).toBeUndefined();
   expect(JSON.stringify(normalized)).not.toContain('synthetic-private-detail');
 });

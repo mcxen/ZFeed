@@ -211,7 +211,7 @@ export function useReadingProgress({
       offsetRef.current = targetOffset;
       scrollRef.current?.scrollTo({ y: targetOffset, animated: false });
       restoredRef.current = true;
-      setRestoredOffset(targetOffset);
+      setRestoredOffset(targetOffset > 0 ? targetOffset : null);
       onProgrammaticScrollRef.current?.(targetOffset);
     }, RESTORE_DELAY_MS);
   }, [
