@@ -12,6 +12,20 @@ from zipfile import BadZipFile, ZipFile
 
 
 SOURCE_FILENAME = "altstore-source.json"
+# Shipped in the repo and served from the release commit, so every source is self-contained.
+SCREENSHOTS = (
+    "docs/screenshot/store/01-recommend.jpg",
+    "docs/screenshot/store/02-subscriptions.jpg",
+)
+SUBTITLE = "轻量、纯净的多源 RSS 阅读器 · iOS / Android · GPL-3.0"
+DESCRIPTION = (
+    "知新（ZFeed）是一款轻量、纯净的多源 RSS 阅读器。本地 RSS 开箱即用，无需登录，"
+    "支持 RSS 2.0 / Atom / JSON Feed、网页自动发现源、OPML 导入导出；也可接入 Feedly 与 Inoreader"
+    "（含 Free 网页 Cookie 登录）。原生富文本排版，支持离线 KaTeX 公式、无图模式、e-ink 阅读、"
+    "宽屏双栏、正则内容过滤，并可导出 Markdown / 离线 HTML / PDF / 长图。界面中文，完全开源。\n\n"
+    "A lightweight, clean multi-provider RSS reader for iOS and Android: local RSS out of the box, "
+    "plus Feedly and Inoreader. Native rich-text rendering, e-ink mode, two-column reading, OPML and multi-format export."
+)
 # Subscribers use the published source identifier independently of the IPA's bundle ID.
 SOURCE_IDENTIFIER = "com.mcxen.zfeed.source"
 ROOT = Path(__file__).resolve().parent.parent
@@ -182,16 +196,20 @@ def generate_source(ipa_path, config, repository, commit, date):
         "name": "ZFeed",
         "identifier": SOURCE_IDENTIFIER,
         "sourceURL": f"{website}/releases/latest/download/{SOURCE_FILENAME}",
-        "subtitle": "知新 — 轻量、纯净的多源 RSS 阅读器",
+        "subtitle": SUBTITLE,
         "website": website,
         "iconURL": icon_url,
         "apps": [{
             "name": name,
             "bundleIdentifier": bundle_id,
             "developerName": "mcxen",
-            "localizedDescription": "知新（ZFeed）是一款轻量、纯净的多源 RSS 阅读器，支持本地 RSS、Feedly、Inoreader，原生富文本排版与双栏阅读。",
+            "localizedDescription": DESCRIPTION,
             "iconURL": icon_url,
+            "tintColor": "F97316",
             "category": "news",
+            # Screenshots live on the default branch, not the release commit: adding them
+            # retroactively must not invalidate an already-published source.
+            "screenshotURLs": [f"https://raw.githubusercontent.com/{repository}/main/{name}" for name in SCREENSHOTS],
             "versions": [{
                 "version": version,
                 "buildVersion": require_string(info, "CFBundleVersion"),
