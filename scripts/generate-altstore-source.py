@@ -16,6 +16,7 @@ SOURCE_FILENAME = "altstore-source.json"
 SCREENSHOTS = (
     "docs/screenshot/store/01-recommend.jpg",
     "docs/screenshot/store/02-subscriptions.jpg",
+    "docs/screenshot/store/03-datasources.jpg",
 )
 SUBTITLE = "轻量、纯净的多源 RSS 阅读器 · iOS / Android · GPL-3.0"
 DESCRIPTION = (
