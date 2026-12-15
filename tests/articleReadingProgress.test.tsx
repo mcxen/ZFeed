@@ -2,10 +2,12 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { type MeasureOnSuccessCallback, View } from 'react-native';
 import { ENABLE_READING_PROGRESS } from '../src/constants/readingProgress';
+import { openArticleReader } from '../src/rss/openArticle';
 import { useProgressStore } from '../src/store/useProgressStore';
 import { useReadingQueueStore } from '../src/store/useReadingQueueStore';
 import { useSourceStore } from '../src/store/useSourceStore';
 import type { RssArticle } from '../src/types/rss';
+import { openReaderLink } from '../src/utils/openReaderLink';
 
 let mockCapturedOnLayoutReady: (() => void) | undefined;
 let mockCapturedScrollHandler:
@@ -19,6 +21,11 @@ const mockScrollTo = jest.fn();
 const mockGetArticleById = jest.fn();
 const mockRecordArticleRead = jest.fn();
 let mockFocused = true;
+let mockParams: { id: string; reader?: string } = { id: 'art-1' };
+jest.mock('../src/utils/openReaderLink', () => ({
+  openReaderLink: jest.fn(async () => undefined),
+  supportsInlineReaderBrowser: () => true,
+}));
 
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async () => null),
@@ -36,7 +43,7 @@ jest.mock('expo-file-system/legacy', () => ({
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useIsFocused: () => mockFocused,
-  useLocalSearchParams: () => ({ id: 'art-1' }),
+  useLocalSearchParams: () => mockParams,
   useRouter: () => ({
     back: jest.fn(),
     push: jest.fn(),
@@ -116,11 +123,11 @@ jest.mock('../src/components/DetailNavigationHeader', () => ({
 
 jest.mock('../src/components/ContentActionBar', () => ({
   CONTENT_ACTION_BAR_HEIGHT: 56,
-  ContentActionBar: () => null,
+  ContentActionBar: ({ leading }: { leading: ReactNode }) => leading,
 }));
 
 jest.mock('../src/components/ContentActionButton', () => ({
-  ContentActionButton: () => null,
+  ContentActionButton: jest.requireActual('react-native').Pressable,
 }));
 
 jest.mock('../src/components/MoreActionsButton', () => ({
@@ -195,7 +202,8 @@ describe('ArticleDetailScreen reading progress', () => {
     mockFocused = true;
     jest.spyOn(useProgressStore.persist, 'hasHydrated').mockReturnValue(true);
     useSourceStore.setState({ activeAccountId: 'local-default' });
-    useReadingQueueStore.setState({ articleIds: [], currentId: null });
+    useReadingQueueStore.getState().clear();
+    mockParams = { id: 'art-1' };
     useProgressStore.setState({ progress: {} });
     mockGetArticleById.mockResolvedValue(sampleArticle);
     mockRecordArticleRead.mockResolvedValue(undefined);
@@ -209,6 +217,77 @@ describe('ArticleDetailScreen reading progress', () => {
   afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
+  });
+
+  function openFromList(article = sampleArticle) {
+    const push = jest.fn();
+    openArticleReader({ push }, article);
+    const target = push.mock.calls[0][0] as string;
+    mockParams = {
+      id: article.id,
+      reader:
+        new URL(target, 'https://example.com').searchParams.get('reader') ??
+        undefined,
+    };
+  }
+
+  it('renders the tapped article immediately, then refreshes it after the local query', async () => {
+    openFromList();
+    let finish!: (article: RssArticle) => void;
+    mockGetArticleById.mockReturnValueOnce(
+      new Promise<RssArticle>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const screen = await render(<ArticleDetailScreen />);
+    expect(screen.getByText(sampleArticle.title)).toBeTruthy();
+    expect(screen.queryByText('正在加载文章…')).toBeNull();
+    await act(async () => finish({ ...sampleArticle, title: '更新后的标题' }));
+    expect(screen.getByText('更新后的标题')).toBeTruthy();
+  });
+
+  it.each(['another account', 'an unseeded deep link'])(
+    'never displays a stale list snapshot for %s',
+    async (scenario) => {
+      openFromList();
+      if (scenario === 'another account')
+        useSourceStore.setState({ activeAccountId: 'different-account' });
+      else mockParams = { id: sampleArticle.id };
+      mockGetArticleById.mockReturnValueOnce(new Promise(() => {}));
+      const screen = await render(<ArticleDetailScreen />);
+      expect(screen.getByText('正在加载文章…')).toBeTruthy();
+      expect(screen.queryByText(sampleArticle.title)).toBeNull();
+    },
+  );
+
+  it('opens the same safe original from the title and toolbar', async () => {
+    const screen = await render(<ArticleDetailScreen />);
+    await fireEvent.press(
+      screen.getByRole('link', { name: sampleArticle.title }),
+    );
+    await fireEvent.press(screen.getByLabelText('在应用内打开原文'));
+    expect(openReaderLink).toHaveBeenCalledTimes(2);
+    expect(openReaderLink).toHaveBeenCalledWith(sampleArticle.link);
+  });
+
+  it('does not show link actions for an invalid article destination', async () => {
+    mockGetArticleById.mockResolvedValueOnce({
+      ...sampleArticle,
+      link: 'javascript:bad()',
+    });
+    const screen = await render(<ArticleDetailScreen />);
+    expect(screen.getByText(sampleArticle.title)).toBeTruthy();
+    expect(
+      screen.queryByRole('link', { name: sampleArticle.title }),
+    ).toBeNull();
+    expect(screen.queryByLabelText('在应用内打开原文')).toBeNull();
+  });
+
+  it('handles malformed percent escapes in deep link IDs without crashing', async () => {
+    mockParams = { id: '%oops' };
+    const screen = await render(<ArticleDetailScreen />);
+    expect(mockGetArticleById).toHaveBeenCalledWith('local-default', '%oops');
+    expect(screen.getByText(sampleArticle.title)).toBeTruthy();
   });
 
   it('enables reading progress persistence in production config', () => {

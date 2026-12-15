@@ -8,7 +8,7 @@ import {
 } from 'expo-router';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, View as RNView, StyleSheet } from 'react-native';
+import { View as RNView, StyleSheet } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import PagerView, {
   type PagerViewOnPageSelectedEvent,
@@ -46,7 +46,7 @@ import {
   computeVolumeScrollOffset,
   useVolumeKeyScroll,
 } from '@/hooks/useVolumeKeyScroll';
-import { plainTextToHtml, resolveSafeHttpUrl } from '@/rss/parser';
+import { plainTextToHtml } from '@/rss/parser';
 import { toggleArticleReadState, toggleArticleStarState } from '@/rss/service';
 import { rssRepository } from '@/storage/rssRepository';
 import { useReadingQueueStore } from '@/store/useReadingQueueStore';
@@ -55,15 +55,30 @@ import { useSourceStore } from '@/store/useSourceStore';
 import type { RssArticle } from '@/types/rss';
 import type { ContentShareData } from '@/utils/contentActions';
 import { formatDateTime } from '@/utils/date';
+import {
+  openReaderLink,
+  supportsInlineReaderBrowser,
+} from '@/utils/openReaderLink';
+import { getSafeExternalUrl } from '@/utils/url';
+
+function decodeReaderId(id: string): string {
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
+}
 
 function ArticleReaderPage({
   articleId,
   active,
   focused,
+  initialArticle,
 }: {
   articleId: string;
   active: boolean;
   focused: boolean;
+  initialArticle?: RssArticle;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -80,8 +95,11 @@ function ArticleReaderPage({
   );
   const eInkMode = useSettingsStore((state) => state.eInkMode);
 
-  const [article, setArticle] = useState<RssArticle | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [article, setArticle] = useState<RssArticle | null>(
+    initialArticle ?? null,
+  );
+  const [loading, setLoading] = useState(!initialArticle);
+  const [articleValidated, setArticleValidated] = useState(false);
   const [contentLayoutReady, setContentLayoutReady] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
   const [collapsedHeader, setCollapsedHeader] = useState(false);
@@ -100,18 +118,25 @@ function ArticleReaderPage({
   const headerProgress = useSharedValue(0);
   const headerHideProgress = useSharedValue(0);
   const markedReadRef = useRef(false);
+  const articleChangedRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
-    setContentLayoutReady(false);
-    markedReadRef.current = false;
     void rssRepository
       .getArticleById(activeAccountId, articleId)
       .then((found) => {
         if (!alive) return;
-        setArticle(found);
+        setArticle((previous) =>
+          found && previous && articleChangedRef.current
+            ? {
+                ...found,
+                isRead: previous.isRead,
+                isStarred: previous.isStarred,
+              }
+            : found,
+        );
         setLoading(false);
+        setArticleValidated(Boolean(found));
       })
       .catch(() => {
         if (alive) setLoading(false);
@@ -123,9 +148,12 @@ function ArticleReaderPage({
 
   useEffect(() => {
     if (!active || !article || markedReadRef.current) return;
+    // Keep read/history writes behind validation for a list snapshot.
+    if (!articleValidated) return;
     markedReadRef.current = true;
     void (async () => {
       if (autoMarkReadOnOpen && !article.isRead) {
+        articleChangedRef.current = true;
         const nextRead = await toggleArticleReadState(article, true);
         setArticle((prev) => (prev ? { ...prev, isRead: nextRead } : null));
       }
@@ -141,18 +169,21 @@ function ArticleReaderPage({
     active,
     activeAccountId,
     article,
+    articleValidated,
     autoMarkReadOnOpen,
     enableBrowseHistory,
   ]);
 
   const handleToggleStar = useCallback(async () => {
     if (!article) return;
+    articleChangedRef.current = true;
     const nextStar = await toggleArticleStarState(article);
     setArticle((prev) => (prev ? { ...prev, isStarred: nextStar } : null));
   }, [article]);
 
   const handleToggleRead = useCallback(async () => {
     if (!article) return;
+    articleChangedRef.current = true;
     const nextRead = await toggleArticleReadState(article);
     setArticle((prev) => (prev ? { ...prev, isRead: nextRead } : null));
   }, [article]);
@@ -186,9 +217,10 @@ function ArticleReaderPage({
     );
   }, [article]);
 
+  const loadedArticleId = article?.id;
   const layoutSource = useMemo(
-    () => (article ? { id: article.id, bodyHtml } : undefined),
-    [article, bodyHtml],
+    () => (loadedArticleId ? { id: loadedArticleId, bodyHtml } : undefined),
+    [loadedArticleId, bodyHtml],
   );
   const progressEnabled = Boolean(article) && active;
   const progressReady = progressEnabled && contentLayoutReady;
@@ -277,8 +309,11 @@ function ArticleReaderPage({
     [article, articleId],
   );
 
+  const openOriginalLabel = supportsInlineReaderBrowser()
+    ? '在应用内打开原文'
+    : '在系统浏览器打开原文';
   const safeExternalUrl = useMemo(
-    () => resolveSafeHttpUrl(article?.link),
+    () => getSafeExternalUrl(article?.link),
     [article?.link],
   );
 
@@ -394,7 +429,17 @@ function ArticleReaderPage({
                 </RNView>
               </BouncyButton>
 
-              <Text style={styles.articleTitle}>{article.title}</Text>
+              {safeExternalUrl ? (
+                <BouncyButton
+                  accessibilityRole="link"
+                  accessibilityHint={openOriginalLabel}
+                  onPress={() => void openReaderLink(safeExternalUrl)}
+                >
+                  <Text style={styles.articleTitle}>{article.title}</Text>
+                </BouncyButton>
+              ) : (
+                <Text style={styles.articleTitle}>{article.title}</Text>
+              )}
 
               <RNView style={styles.articleMeta}>
                 {article.author ? (
@@ -478,8 +523,8 @@ function ArticleReaderPage({
 
             {!chromeCompact && safeExternalUrl ? (
               <ContentActionButton
-                accessibilityLabel="在浏览器中打开原文"
-                onPress={() => void Linking.openURL(safeExternalUrl)}
+                accessibilityLabel={openOriginalLabel}
+                onPress={() => void openReaderLink(safeExternalUrl)}
                 style={styles.barButton}
               >
                 <Ionicons name="open-outline" size={20} color={colors.text} />
@@ -532,10 +577,17 @@ function ArticleReaderPage({
 
 export default function ArticleDetailScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string }>();
-  const routeArticleId = decodeURIComponent(
-    Array.isArray(params.id) ? params.id[0] || '' : params.id || '',
-  );
+  const params = useLocalSearchParams<{ id?: string; reader?: string }>();
+  const encodedId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const routeArticleId = decodeReaderId(encodedId ?? '');
+  const activeAccountId = useSourceStore((state) => state.activeAccountId);
+  const launch = useReadingQueueStore((state) => state.launch);
+  const matchingLaunch = launch?.key === params.reader ? launch : null;
+  const readerKey = typeof params.reader === 'string' ? params.reader : '';
+  const initialArticle =
+    matchingLaunch?.article.accountId === activeAccountId
+      ? matchingLaunch.article
+      : undefined;
   const focused = useIsFocused();
   const colors = useRuntimeThemeColors();
 
@@ -543,11 +595,15 @@ export default function ArticleDetailScreen() {
   const setCurrentId = useReadingQueueStore((state) => state.setCurrentId);
 
   const articleIds = useMemo(() => {
-    if (queueIds.length > 0 && queueIds.includes(routeArticleId)) {
+    if (
+      (!launch || initialArticle) &&
+      queueIds.length > 0 &&
+      queueIds.includes(routeArticleId)
+    ) {
       return queueIds;
     }
     return routeArticleId ? [routeArticleId] : [];
-  }, [queueIds, routeArticleId]);
+  }, [initialArticle, launch, queueIds, routeArticleId]);
 
   const initialIndex = Math.max(0, articleIds.indexOf(routeArticleId));
   const [pageIndex, setPageIndex] = useState(initialIndex);
@@ -596,7 +652,15 @@ export default function ArticleDetailScreen() {
     return (
       <>
         <Stack.Screen options={{ headerShown: false }} />
-        <ArticleReaderPage articleId={articleIds[0]} active focused={focused} />
+        <ArticleReaderPage
+          key={`${activeAccountId}:${readerKey}:${articleIds[0]}`}
+          articleId={articleIds[0]}
+          initialArticle={
+            initialArticle?.id === articleIds[0] ? initialArticle : undefined
+          }
+          active
+          focused={focused}
+        />
       </>
     );
   }
@@ -605,6 +669,7 @@ export default function ArticleDetailScreen() {
     <RNView style={[styles.container, { backgroundColor: colors.background }]}>
       <Stack.Screen options={{ headerShown: false }} />
       <PagerView
+        key={`${activeAccountId}:${readerKey}`}
         ref={pagerRef}
         style={styles.container}
         initialPage={initialIndex}
@@ -612,10 +677,13 @@ export default function ArticleDetailScreen() {
         offscreenPageLimit={1}
       >
         {articleIds.map((id, index) => (
-          <RNView key={id} style={styles.container}>
+          <RNView key={`${activeAccountId}:${id}`} style={styles.container}>
             {Math.abs(index - pageIndex) <= 1 ? (
               <ArticleReaderPage
                 articleId={id}
+                initialArticle={
+                  initialArticle?.id === id ? initialArticle : undefined
+                }
                 active={index === pageIndex}
                 focused={focused}
               />

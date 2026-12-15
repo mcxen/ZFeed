@@ -87,8 +87,8 @@ export default function FeedOnboardingScreen() {
       >
         <Text style={styles.heroTitle}>欢迎来到知新</Text>
         <Text type="secondary" style={styles.heroBody}>
-          先选几个感兴趣的方向，我们会批量加入优质 RSS / RSSHub
-          源。之后仍可搜索、管理或更换 RSSHub 实例。
+          先选几个感兴趣的方向，我们会批量加入精选订阅。RSSHub
+          订阅只会在配置自己的实例后加入。
         </Text>
 
         <RNView style={styles.grid}>
@@ -175,13 +175,13 @@ export default function FeedOnboardingScreen() {
           <Text type="secondary">暂时跳过</Text>
         </BouncyButton>
         <BouncyButton
-          disabled={submitting || selected.length === 0}
+          disabled={submitting || previewFeeds.length === 0}
           onPress={() => void finish()}
           style={[
             styles.primaryBtn,
             {
               backgroundColor: primaryColor,
-              opacity: submitting || selected.length === 0 ? 0.5 : 1,
+              opacity: submitting || previewFeeds.length === 0 ? 0.5 : 1,
             },
           ]}
         >

@@ -201,6 +201,31 @@ export class RssRepository {
     });
   }
 
+  /** Replace the endpoint, keeping the existing feed ID and its articles. */
+  async replaceFeedEndpoint(
+    accountId: string,
+    feedId: string,
+    oldUrl: string,
+    newUrl: string,
+  ): Promise<void> {
+    return localDatabase.run(async (db) => {
+      const existing = await db.getFirstAsync<{ id: string }>(
+        'SELECT id FROM rss_feeds WHERE account_id = ? AND url = ?',
+        [accountId, newUrl],
+      );
+      if (existing && existing.id !== feedId) {
+        throw new Error('已订阅这个地址，未更改现有订阅');
+      }
+      const result = await db.runAsync(
+        `UPDATE rss_feeds
+         SET url = ?, etag = NULL, last_modified = NULL, last_fetched_at = NULL, last_error = NULL
+         WHERE account_id = ? AND id = ? AND url = ?`,
+        [newUrl, accountId, feedId, oldUrl],
+      );
+      if (!result.changes) throw new Error('订阅已变更，请刷新后重试');
+    });
+  }
+
   /** 跳过引导（不添加源），仅标记完成。 */
   async skipLocalFeedOnboarding(accountId: string): Promise<void> {
     await this.completeLocalFeedOnboarding(accountId, []);
@@ -328,13 +353,15 @@ export class RssRepository {
         | 'lastCachedAt'
       >
     >,
-  ): Promise<void> {
-    await localDatabase.run(async (db) => {
+    expectedUrl?: string,
+  ): Promise<boolean> {
+    return localDatabase.run(async (db) => {
       const existing = await db.getFirstAsync<FeedRow>(
         'SELECT * FROM rss_feeds WHERE account_id = ? AND id = ?',
         [accountId, feedId],
       );
-      if (!existing) return;
+      if (!existing || (expectedUrl && existing.url !== expectedUrl))
+        return false;
 
       const nextTitle = patch.title ?? existing.title;
       const nextSiteUrl =
@@ -401,6 +428,7 @@ export class RssRepository {
           [nextTitle, nextIconUrl, nextFolderName, accountId, feedId],
         );
       });
+      return true;
     });
   }
 

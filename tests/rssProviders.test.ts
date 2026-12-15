@@ -131,6 +131,7 @@ describe('localProvider', () => {
       'local-default',
       'feed_1',
       expect.objectContaining({ etag: '"etag-2"', lastError: null }),
+      feed.url,
     );
     expect(rssRepository.upsertArticles).not.toHaveBeenCalled();
   });
@@ -192,7 +193,73 @@ describe('localProvider', () => {
       'local-default',
       'feed_1',
       expect.objectContaining({ lastError: 'Network timeout' }),
+      feed.url,
     );
+  });
+  test.each([
+    ['https://rsshub.app/36kr/news/latest', 'RSSHub 官方实例拒绝访问'],
+    ['https://rsshub.app/github/trending/daily/any', 'RSSHub 官方实例拒绝访问'],
+    ['https://ordinary.example.com/feed.xml', 'HTTP 403'],
+  ])(
+    'records 403 for %s without changing cached articles',
+    async (url, message) => {
+      const feed: RssFeed = {
+        accountId: localAccount.id,
+        id: 'feed_403',
+        createdAt: 1,
+        title: 'Denied',
+        url,
+      };
+      mockedAxios.get.mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 403 },
+      });
+      await expect(
+        localProvider.syncFeed(localAccount, feed, null),
+      ).rejects.toThrow(message);
+      expect(rssRepository.updateFeedMetadata).toHaveBeenCalledWith(
+        localAccount.id,
+        feed.id,
+        expect.objectContaining({
+          lastError: expect.stringContaining(message),
+        }),
+        url,
+      );
+      expect(rssRepository.upsertArticles).not.toHaveBeenCalled();
+    },
+  );
+
+  test('gives direct subscribers an actionable error for official RSSHub 403', async () => {
+    mockedAxios.get.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 403 },
+    });
+    await expect(
+      localProvider.subscribe(
+        localAccount,
+        { url: 'https://rsshub.app/github/trending/daily/any' },
+        null,
+      ),
+    ).rejects.toThrow('RSSHub 官方实例拒绝访问');
+    expect(rssRepository.upsertFeed).not.toHaveBeenCalled();
+  });
+
+  test('a fetch for a replaced endpoint cannot overwrite the new feed state', async () => {
+    const feed: RssFeed = {
+      accountId: localAccount.id,
+      id: 'feed_replaced',
+      createdAt: 1,
+      title: 'Moved',
+      url: 'https://rsshub.app/36kr/news/latest',
+    };
+    mockedAxios.get.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 403 },
+    });
+    jest.mocked(rssRepository.updateFeedMetadata).mockResolvedValueOnce(false);
+    await expect(
+      localProvider.syncFeed(localAccount, feed, null),
+    ).resolves.toBe(0);
   });
 });
 

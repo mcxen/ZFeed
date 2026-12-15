@@ -470,7 +470,7 @@ export default function HomeReadingScreen() {
     const queueIds = (filteredDataByTab[tab] ?? [])
       .filter((item): item is RssArticle => !isCollapsedGroup(item))
       .map((item) => item.id);
-    openArticleReader(router, article.id, queueIds);
+    openArticleReader(router, article, queueIds);
   };
 
   return (

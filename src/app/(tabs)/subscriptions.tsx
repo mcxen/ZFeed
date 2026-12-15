@@ -34,7 +34,12 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { searchCuratedFeeds } from '@/rss/defaultFeeds';
 import { normalizeFeedUrl, resolveSafeHttpUrl } from '@/rss/parser';
 import { getSourceProvider } from '@/rss/providers/registry';
-import { normalizeRsshubInstance, resolveUserFeedInput } from '@/rss/rsshub';
+import {
+  isOfficialRsshubUrl,
+  normalizeRsshubInstance,
+  remapOfficialRsshubFeed,
+  resolveUserFeedInput,
+} from '@/rss/rsshub';
 import {
   cacheSingleFeed,
   markFeedOrAllRead,
@@ -180,6 +185,50 @@ export default function SubscriptionsScreen() {
     () => searchCuratedFeeds(presetQuery, rsshubInstanceUrl),
     [presetQuery, rsshubInstanceUrl],
   );
+
+  const officialRsshub = isOfficialRsshubUrl(
+    normalizeRsshubInstance(rsshubInstanceUrl),
+  );
+  const openRsshubSettings = () => {
+    setPresetsVisible(false);
+    setMenuFeed(null);
+    router.push('/settings/features' as Href);
+  };
+  const replacementUrl =
+    menuFeed && activeAccount?.type === 'local'
+      ? remapOfficialRsshubFeed(menuFeed.url, rsshubInstanceUrl)
+      : null;
+
+  const handleReplaceRsshub = (feed: RssFeed, url: string) => {
+    Alert.alert(
+      '更换此订阅的 RSSHub 实例',
+      `更换为 ${new URL(url).origin}，保留已有文章和设置。`,
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '更换',
+          onPress: () => {
+            void (async () => {
+              try {
+                await rssRepository.replaceFeedEndpoint(
+                  activeAccountId,
+                  feed.id,
+                  feed.url,
+                  url,
+                );
+                await loadFeeds();
+                showToast('已更换实例，可立即同步此订阅');
+              } catch (error) {
+                showToast(
+                  error instanceof Error ? error.message : '更换实例失败',
+                );
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
 
   const handleDeleteFeed = (feed: RssFeed) => {
     Alert.alert(
@@ -557,9 +606,18 @@ export default function SubscriptionsScreen() {
           <Text type="secondary" style={styles.sheetHint}>
             RSSHub 实例：{normalizeRsshubInstance(rsshubInstanceUrl)}
           </Text>
+          {officialRsshub ? (
+            <BouncyButton onPress={openRsshubSettings}>
+              <Text type="secondary" style={styles.sheetHint}>
+                RSSHub 官方实例仅供测试。配置自己的实例后可添加这些精选源。
+              </Text>
+            </BouncyButton>
+          ) : null}
           {curatedResults.map((preset) => {
             const resolved = preset.resolvedUrl;
-            const added = subscribedUrls.has(normalizeFeedUrl(resolved));
+            const added = Boolean(
+              resolved && subscribedUrls.has(normalizeFeedUrl(resolved)),
+            );
             return (
               <RNView
                 key={preset.id}
@@ -575,14 +633,15 @@ export default function SubscriptionsScreen() {
                   </Text>
                 </RNView>
                 <BouncyButton
-                  disabled={added || submitting}
+                  disabled={!resolved || added || submitting}
                   onPress={() =>
                     void handleSubscribe(resolved, preset.folderName)
                   }
                   style={[
                     styles.presetBtn,
                     {
-                      backgroundColor: added ? `${mutedColor}25` : primaryColor,
+                      backgroundColor:
+                        !resolved || added ? `${mutedColor}25` : primaryColor,
                     },
                   ]}
                 >
@@ -590,10 +649,10 @@ export default function SubscriptionsScreen() {
                     style={{
                       fontSize: 12,
                       fontWeight: '600',
-                      color: added ? mutedColor : onPrimaryColor,
+                      color: !resolved || added ? mutedColor : onPrimaryColor,
                     }}
                   >
-                    {added ? '已订阅' : '订阅'}
+                    {!resolved ? '需配置' : added ? '已订阅' : '订阅'}
                   </Text>
                 </BouncyButton>
               </RNView>
@@ -623,12 +682,30 @@ export default function SubscriptionsScreen() {
                       await loadFeeds();
                       showToast(`同步完成：新增 ${added} 篇`);
                     } catch (error) {
+                      await loadFeeds();
                       showToast(
                         error instanceof Error ? error.message : '同步失败',
                       );
                     }
                   },
                 },
+                ...(activeAccount?.type === 'local' &&
+                isOfficialRsshubUrl(menuFeed.url)
+                  ? [
+                      {
+                        key: 'rsshub-instance',
+                        icon: 'settings-outline' as const,
+                        label: replacementUrl
+                          ? '更换为已配置的 RSSHub 实例'
+                          : '配置 RSSHub 实例',
+                        onPress: () => {
+                          if (replacementUrl)
+                            handleReplaceRsshub(menuFeed, replacementUrl);
+                          else openRsshubSettings();
+                        },
+                      },
+                    ]
+                  : []),
                 {
                   key: 'cache-now',
                   icon: 'cloud-download-outline',

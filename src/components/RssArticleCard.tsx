@@ -91,7 +91,7 @@ export const RssArticleCard = React.memo(
         onPress(article);
         return;
       }
-      openArticleReader(router, article.id, readingQueueIds);
+      openArticleReader(router, article, readingQueueIds);
     }, [article, onPress, readingQueueIds, router]);
 
     const handleLongPress = () => {

@@ -1,6 +1,5 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
-import { Linking } from 'react-native';
 import type { ActionSheetOption } from '@/components/overlays/ActionSheet';
 import { contentExportHref } from '@/features/content-export/entry';
 import { useSourceStore } from '@/store/useSourceStore';
@@ -12,6 +11,10 @@ import {
   resolveContentShareUrl,
   shareContent,
 } from '@/utils/contentActions';
+import {
+  openReaderLink,
+  supportsInlineReaderBrowser,
+} from '@/utils/openReaderLink';
 import { showToast } from '@/utils/toast';
 import { getSafeExternalUrl } from '@/utils/url';
 
@@ -39,17 +42,10 @@ export function useContentActions({
   );
   const externalUrl = useMemo(() => getSafeExternalUrl(shareUrl), [shareUrl]);
 
-  const openOriginalLink = useCallback(async () => {
-    if (!externalUrl) {
-      showToast('缺少可用的原文链接');
-      return;
-    }
-    try {
-      await Linking.openURL(externalUrl);
-    } catch {
-      showToast('无法在浏览器中打开');
-    }
-  }, [externalUrl]);
+  const openOriginalLink = useCallback(
+    () => openReaderLink(externalUrl),
+    [externalUrl],
+  );
 
   const actions = useMemo<ActionSheetOption[]>(() => {
     const list: ActionSheetOption[] = [];
@@ -90,13 +86,19 @@ export function useContentActions({
     }
 
     if (externalUrl) {
+      if (supportsInlineReaderBrowser()) {
+        list.push({
+          key: 'open-in-reader',
+          icon: 'globe-outline',
+          label: '在应用内打开原文',
+          onPress: openOriginalLink,
+        });
+      }
       list.push({
         key: 'open-external',
         icon: 'open-outline',
-        label: '在浏览器中打开原文',
-        onPress: () => {
-          void openOriginalLink();
-        },
+        label: '在系统浏览器打开原文',
+        onPress: () => openReaderLink(externalUrl, 'external'),
       });
     }
 

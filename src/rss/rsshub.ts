@@ -19,7 +19,11 @@ export function normalizeRsshubInstance(baseUrl?: string | null): string {
   const trimmed = (baseUrl || DEFAULT_RSSHUB_INSTANCE).trim();
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      parsed.username ||
+      parsed.password
+    ) {
       return DEFAULT_RSSHUB_INSTANCE;
     }
     return (
@@ -28,6 +32,34 @@ export function normalizeRsshubInstance(baseUrl?: string | null): string {
   } catch {
     return DEFAULT_RSSHUB_INSTANCE;
   }
+}
+
+export function isOfficialRsshubUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.hostname.replace(/\.$/, '') === 'rsshub.app'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const OFFICIAL_RSSHUB_FORBIDDEN =
+  'HTTP 403：RSSHub 官方实例拒绝访问。请配置自有 RSSHub 实例，或使用原站 RSS。';
+
+/** Remap only URLs on the original public host. Do not move credentials. */
+export function remapOfficialRsshubFeed(
+  feedUrl: string,
+  instance: string,
+): string | null {
+  const base = normalizeRsshubInstance(instance);
+  if (!isOfficialRsshubUrl(feedUrl) || isOfficialRsshubUrl(base)) return null;
+  const feed = new URL(feedUrl);
+  if (feed.username || feed.password || feed.search || feed.pathname === '/')
+    return null;
+  return buildRsshubFeedUrl(feed.pathname, base);
 }
 
 /** 把 RSSHub 路由拼成完整订阅 URL。route 形如 `/zhihu/hotlist`。 */

@@ -6,6 +6,7 @@ import {
   normalizeFeedUrl,
   parseFeedDocument,
 } from '@/rss/parser';
+import { isOfficialRsshubUrl, OFFICIAL_RSSHUB_FORBIDDEN } from '@/rss/rsshub';
 import { rssRepository } from '@/storage/rssRepository';
 import type { RssArticle, RssFeed, SourceAccount } from '@/types/rss';
 import type {
@@ -72,16 +73,28 @@ async function fetchUrlBody(
   if (conditional?.lastModified)
     headers['If-Modified-Since'] = conditional.lastModified;
 
-  const response = await axios.get<string>(url, {
-    timeout: FETCH_TIMEOUT_MS,
-    responseType: 'text',
-    transformResponse: [
-      (data: unknown) => (typeof data === 'string' ? data : String(data ?? '')),
-    ],
-    headers,
-    validateStatus: (status) =>
-      (status >= 200 && status < 300) || status === 304,
-  });
+  const response = await axios
+    .get<string>(url, {
+      timeout: FETCH_TIMEOUT_MS,
+      responseType: 'text',
+      transformResponse: [
+        (data: unknown) =>
+          typeof data === 'string' ? data : String(data ?? ''),
+      ],
+      headers,
+      validateStatus: (status) =>
+        (status >= 200 && status < 300) || status === 304,
+    })
+    .catch((error: unknown) => {
+      if (
+        axios.isAxiosError(error) &&
+        error.response?.status === 403 &&
+        isOfficialRsshubUrl(url)
+      ) {
+        throw new Error(OFFICIAL_RSSHUB_FORBIDDEN);
+      }
+      throw error;
+    });
 
   const responseUrl =
     (response.request as { responseURL?: string } | undefined)?.responseURL ||
@@ -214,12 +227,17 @@ export const localProvider: FeedSourceProvider = {
         lastModified: feed.lastModified,
       });
       if (result.notModified || !result.parsed) {
-        await rssRepository.updateFeedMetadata(account.id, feed.id, {
-          etag: result.etag,
-          lastModified: result.lastModified,
-          lastFetchedAt: now,
-          lastError: null,
-        });
+        await rssRepository.updateFeedMetadata(
+          account.id,
+          feed.id,
+          {
+            etag: result.etag,
+            lastModified: result.lastModified,
+            lastFetchedAt: now,
+            lastError: null,
+          },
+          feed.url,
+        );
         return 0;
       }
 
@@ -238,16 +256,22 @@ export const localProvider: FeedSourceProvider = {
         lastFetchedAt: now,
         lastError: null,
       };
-      await rssRepository.updateFeedMetadata(account.id, feed.id, {
-        title: updatedFeed.title,
-        siteUrl: updatedFeed.siteUrl,
-        description: updatedFeed.description,
-        iconUrl: updatedFeed.iconUrl,
-        etag: updatedFeed.etag,
-        lastModified: updatedFeed.lastModified,
-        lastFetchedAt: now,
-        lastError: null,
-      });
+      const stillCurrent = await rssRepository.updateFeedMetadata(
+        account.id,
+        feed.id,
+        {
+          title: updatedFeed.title,
+          siteUrl: updatedFeed.siteUrl,
+          description: updatedFeed.description,
+          iconUrl: updatedFeed.iconUrl,
+          etag: updatedFeed.etag,
+          lastModified: updatedFeed.lastModified,
+          lastFetchedAt: now,
+          lastError: null,
+        },
+        feed.url,
+      );
+      if (stillCurrent === false) return 0;
       const articles = toStoredArticles(
         account.id,
         updatedFeed,
@@ -258,10 +282,16 @@ export const localProvider: FeedSourceProvider = {
       return articles.length;
     } catch (error) {
       const message = toErrorMessage(error);
-      await rssRepository.updateFeedMetadata(account.id, feed.id, {
-        lastFetchedAt: now,
-        lastError: message,
-      });
+      const stillCurrent = await rssRepository.updateFeedMetadata(
+        account.id,
+        feed.id,
+        {
+          lastFetchedAt: now,
+          lastError: message,
+        },
+        feed.url,
+      );
+      if (stillCurrent === false) return 0;
       throw new Error(message);
     }
   },

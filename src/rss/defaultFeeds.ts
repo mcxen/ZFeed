@@ -1,4 +1,8 @@
-import { buildRsshubFeedUrl } from '@/rss/rsshub';
+import {
+  buildRsshubFeedUrl,
+  isOfficialRsshubUrl,
+  normalizeRsshubInstance,
+} from '@/rss/rsshub';
 
 export type CuratedFeedKind = 'rss' | 'rsshub';
 
@@ -235,7 +239,10 @@ export function resolveCuratedFeedUrl(
   rsshubInstance?: string | null,
 ): string {
   if (preset.kind === 'rsshub' && preset.route) {
-    return buildRsshubFeedUrl(preset.route, rsshubInstance);
+    const instance = normalizeRsshubInstance(rsshubInstance);
+    return isOfficialRsshubUrl(instance)
+      ? ''
+      : buildRsshubFeedUrl(preset.route, instance);
   }
   return preset.url || '';
 }

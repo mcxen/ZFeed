@@ -1,8 +1,13 @@
 import { render } from '@testing-library/react-native';
-import { Linking } from 'react-native';
+import { openBrowserAsync } from 'expo-web-browser';
+import { Linking, Platform } from 'react-native';
 import type { ActionSheetOption } from '../src/components/overlays/ActionSheet';
 import { ShareMenu } from '../src/components/ShareMenu';
 import { copyToClipboard } from '../src/utils/clipboard';
+
+jest.mock('expo-web-browser', () => ({
+  openBrowserAsync: jest.fn(async () => ({ type: 'cancel' })),
+}));
 
 let capturedOptions: ActionSheetOption[] = [];
 const mockPush = jest.fn();
@@ -36,9 +41,12 @@ beforeEach(() => {
   capturedOptions = [];
 });
 
+afterEach(() => jest.restoreAllMocks());
+
 test('builds ZFeed RSS article actions including star, read, export, browser open and copy', async () => {
   const onToggleStar = jest.fn();
   const onToggleRead = jest.fn();
+  jest.replaceProperty(Platform, 'OS', 'ios');
   const openSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
 
   await render(
@@ -73,6 +81,10 @@ test('builds ZFeed RSS article actions including star, read, export, browser ope
   expect(mockPush).toHaveBeenCalledWith(
     '/export-content?type=article&id=art_123&session=7',
   );
+
+  await byKey.get('open-in-reader')?.onPress();
+  expect(openBrowserAsync).toHaveBeenCalledWith('https://example.com/post/123');
+  expect(openSpy).not.toHaveBeenCalled();
 
   await byKey.get('open-external')?.onPress();
   expect(openSpy).toHaveBeenCalledWith('https://example.com/post/123');

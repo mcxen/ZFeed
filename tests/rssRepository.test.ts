@@ -105,6 +105,96 @@ describe('rssRepository with real SQLite migrations (v1..v6)', () => {
     );
   });
 
+  test('switches a feed endpoint in place and rejects stale metadata from the old endpoint', async () => {
+    const id = 'old-rsshub';
+    const accountId = 'local-default';
+    const url = 'https://rsshub.app/36kr/news/latest';
+    const newUrl = 'https://feeds.example.com/36kr/news/latest';
+    await rssRepository.upsertFeed({
+      accountId,
+      id,
+      url,
+      title: '财经',
+      createdAt: 1,
+      etag: 'old',
+      lastModified: 'old',
+      lastFetchedAt: 222,
+      lastError: 'HTTP 403',
+      offlineCache: true,
+      folderName: '商业',
+    });
+    await rssRepository.upsertArticles(accountId, [
+      {
+        accountId,
+        id: 'saved-article',
+        feedId: id,
+        feedTitle: '财经',
+        guid: 'guid',
+        title: '已保存文章',
+        link: 'https://example.com/article',
+        summary: '',
+        contentHtml: '<p>已保存</p>',
+        publishedAt: 1,
+        fetchedAt: 1,
+        isRead: true,
+        isStarred: true,
+        categories: [],
+      },
+    ]);
+    await rssRepository.replaceFeedEndpoint(accountId, id, url, newUrl);
+    await expect(
+      rssRepository.updateFeedMetadata(
+        accountId,
+        id,
+        { lastError: 'old response' },
+        url,
+      ),
+    ).resolves.toBe(false);
+    const [feed] = await rssRepository.listFeeds(accountId);
+    expect(feed).toMatchObject({
+      id,
+      url: newUrl,
+      offlineCache: true,
+      folderName: '商业',
+      lastError: null,
+    });
+    expect(feed?.etag).toBeUndefined();
+    expect(feed?.lastModified).toBeUndefined();
+    expect(feed?.lastFetchedAt).toBeUndefined();
+    await expect(
+      rssRepository.getArticleById(accountId, 'saved-article'),
+    ).resolves.toMatchObject({ feedId: id, isRead: true, isStarred: true });
+  });
+
+  test('never replaces an endpoint on a different account or overwrites a duplicate', async () => {
+    const accountId = 'local-default';
+    const old = 'https://rsshub.app/36kr/news/latest';
+    const target = 'https://feeds.example.com/36kr/news/latest';
+    await rssRepository.upsertFeed({
+      accountId,
+      id: 'old',
+      url: old,
+      title: 'Old',
+      createdAt: 1,
+    });
+    await rssRepository.upsertFeed({
+      accountId,
+      id: 'target',
+      url: target,
+      title: 'Target',
+      createdAt: 2,
+    });
+    await expect(
+      rssRepository.replaceFeedEndpoint(accountId, 'old', old, target),
+    ).rejects.toThrow('已订阅这个地址');
+    await expect(
+      rssRepository.replaceFeedEndpoint('feedly-1', 'old', old, target),
+    ).rejects.toThrow('订阅已变更');
+    expect(
+      (await rssRepository.listFeeds(accountId)).map((feed) => feed.url).sort(),
+    ).toEqual([old, target].sort());
+  });
+
   test('manages feeds, unread counts, metadata propagation, and cascade delete', async () => {
     const feed: Omit<RssFeed, 'unreadCount' | 'articleCount'> = {
       accountId: 'local-default',

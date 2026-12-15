@@ -1,18 +1,21 @@
 import type { Href } from 'expo-router';
 import { useReadingQueueStore } from '@/store/useReadingQueueStore';
+import type { RssArticle } from '@/types/rss';
 
-/** 打开文章阅读器，并可选写入左右滑动队列。 */
+let nextReaderKey = 0;
+
+/** Seed only this navigation with the article already loaded by its list. */
 export function openArticleReader(
   router: { push: (href: Href) => void },
-  articleId: string,
+  article: RssArticle,
   queueIds?: readonly string[],
 ): void {
-  const id = articleId.trim();
+  const id = article.id.trim();
   if (!id) return;
-  if (queueIds && queueIds.length > 0) {
-    useReadingQueueStore.getState().setQueue(queueIds, id);
-  } else {
-    useReadingQueueStore.getState().setQueue([id], id);
-  }
-  router.push(`/article/${encodeURIComponent(id)}` as Href);
+  const key = String(++nextReaderKey);
+  useReadingQueueStore.getState().setQueue(queueIds ?? [id], id, {
+    key,
+    article: id === article.id ? article : { ...article, id },
+  });
+  router.push(`/article/${encodeURIComponent(id)}?reader=${key}` as Href);
 }
