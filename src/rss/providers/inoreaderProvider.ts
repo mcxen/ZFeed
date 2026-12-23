@@ -637,13 +637,20 @@ async function syncAllCookie(
       accountId: account.id,
       id: previous?.id || buildFeedId(entry.url),
       url: entry.url,
+      remoteId: previous?.remoteId,
       siteUrl: entry.siteUrl || previous?.siteUrl,
       title: entry.title || previous?.title || entry.url,
+      description: previous?.description,
+      iconUrl: previous?.iconUrl,
       folderName: entry.folderName || previous?.folderName,
+      etag: previous?.etag,
+      lastModified: previous?.lastModified,
       // 保留上次正文拉取时间，供增量刷新跳过新鲜源。
       lastFetchedAt: previous?.lastFetchedAt || 0,
       lastError: previous?.lastError ?? null,
       createdAt: previous?.createdAt || now,
+      offlineCache: previous?.offlineCache,
+      lastCachedAt: previous?.lastCachedAt,
     };
     feeds.push(feed);
     await rssRepository.upsertFeed(feed);
@@ -1026,12 +1033,7 @@ export const inoreaderProvider: FeedSourceProvider = {
 
     if (mode === 'api') {
       const validRemoteIds = Array.from(
-        new Set(
-          [
-            ...aidByArticleId.values(),
-            ...remoteIds.filter((id) => Boolean(id)),
-          ].filter(Boolean),
-        ),
+        new Set([...aidByArticleId.values(), ...remoteIds].filter(Boolean)),
       );
       if (validRemoteIds.length > 0 && credentials?.accessToken?.trim()) {
         const baseUrl = getBaseUrl(account);

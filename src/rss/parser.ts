@@ -1,10 +1,4 @@
-import {
-  type ChildNode,
-  type Element,
-  isCDATA,
-  isTag,
-  isText,
-} from 'domhandler';
+import { type ChildNode, type Element, isCDATA, isTag } from 'domhandler';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import type { ParsedFeedDocument, ParsedFeedItem } from '@/types/rss';
 
@@ -314,12 +308,6 @@ function findChildren(
 
 function readNodeText(node: Element | undefined): string {
   if (!node) return '';
-  if (node.children.length === 1 && isCDATA(node.children[0])) {
-    return DomUtils.textContent(node.children[0]).trim();
-  }
-  if (node.children.every((child) => isText(child) || isCDATA(child))) {
-    return DomUtils.textContent(node).trim();
-  }
   return DomUtils.textContent(node).trim();
 }
 

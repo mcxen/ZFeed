@@ -43,7 +43,6 @@ import {
 } from '../src/features/adaptive-layout/PaneContext';
 import * as titleTransition from '../src/features/adaptive-layout/TitleTransition';
 import { usePaneRouter } from '../src/features/adaptive-layout/usePaneRouter';
-import { useRefreshAction } from '../src/hooks/useRefreshAction';
 import { useSettingsStore } from '../src/store/useSettingsStore';
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -102,12 +101,13 @@ function Page({ name }: { name: string }) {
     },
     [identity],
   );
-  const { refresh, refreshing } = useRefreshAction(
-    () =>
-      new Promise<void>((resolve) => {
-        finishRefresh = resolve;
-      }),
-  );
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => {
+    setRefreshing(true);
+    void new Promise<void>((resolve) => {
+      finishRefresh = resolve;
+    }).finally(() => setRefreshing(false));
+  };
   const [instance] = useState(
     () => (mounts[identity] = (mounts[identity] ?? 0) + 1),
   );

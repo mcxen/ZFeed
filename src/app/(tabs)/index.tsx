@@ -174,7 +174,7 @@ export default function HomeReadingScreen() {
 
   const initialTabIndex = useMemo(() => {
     const requested = Array.isArray(params.tab) ? params.tab[0] : params.tab;
-    if (requested === 'unread' || defaultTab === 'unread') return 1;
+    if (requested === 'unread') return 1;
     if (
       requested === 'all' ||
       requested === 'today' ||
@@ -183,7 +183,7 @@ export default function HomeReadingScreen() {
     ) {
       return 0;
     }
-    return 0;
+    return defaultTab === 'unread' ? 1 : 0;
   }, [defaultTab, params.tab]);
 
   useEffect(() => {
@@ -226,6 +226,24 @@ export default function HomeReadingScreen() {
       >
     >
   >({});
+  const updateTabScrollMetrics = useCallback(
+    (
+      tab: ArticleListFilter,
+      patch: Partial<{
+        y: number;
+        viewportHeight: number;
+        contentHeight: number;
+      }>,
+    ) => {
+      const current = tabScrollMetricsRef.current[tab] ?? {
+        y: 0,
+        viewportHeight: 0,
+        contentHeight: 0,
+      };
+      tabScrollMetricsRef.current[tab] = { ...current, ...patch };
+    },
+    [],
+  );
   const eInkMode = useSettingsStore((state) => state.eInkMode);
   const isHomeFocused = useIsFocused();
   const didAutoRefreshRef = useRef(false);
@@ -259,44 +277,50 @@ export default function HomeReadingScreen() {
   }));
 
   const loadAllTabs = useCallback(async () => {
-    if (activeAccount?.type === 'local') {
-      const needsOnboarding = await rssRepository.needsLocalFeedOnboarding(
-        activeAccount.id,
-      );
-      if (needsOnboarding) {
-        router.push('/onboarding/feeds' as Href);
-        return;
+    try {
+      if (activeAccount?.type === 'local') {
+        const needsOnboarding = await rssRepository.needsLocalFeedOnboarding(
+          activeAccount.id,
+        );
+        if (needsOnboarding) {
+          router.push('/onboarding/feeds' as Href);
+          return;
+        }
       }
+      const [all, unread, today, starred] = await Promise.all([
+        rssRepository.queryArticles({
+          accountId: activeAccountId,
+          filter: 'all',
+          limit: 150,
+        }),
+        rssRepository.queryArticles({
+          accountId: activeAccountId,
+          filter: 'unread',
+          limit: 150,
+        }),
+        rssRepository.queryArticles({
+          accountId: activeAccountId,
+          filter: 'today',
+          limit: 150,
+        }),
+        rssRepository.queryArticles({
+          accountId: activeAccountId,
+          filter: 'starred',
+          limit: 150,
+        }),
+      ]);
+      setArticlesByTab({
+        recommend: all,
+        all,
+        unread,
+        today,
+        starred,
+      });
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : '加载文章列表失败，请重试',
+      );
     }
-    const [all, unread, today, starred] = await Promise.all([
-      rssRepository.queryArticles({
-        accountId: activeAccountId,
-        filter: 'all',
-        limit: 150,
-      }),
-      rssRepository.queryArticles({
-        accountId: activeAccountId,
-        filter: 'unread',
-        limit: 150,
-      }),
-      rssRepository.queryArticles({
-        accountId: activeAccountId,
-        filter: 'today',
-        limit: 150,
-      }),
-      rssRepository.queryArticles({
-        accountId: activeAccountId,
-        filter: 'starred',
-        limit: 150,
-      }),
-    ]);
-    setArticlesByTab({
-      recommend: all,
-      all,
-      unread,
-      today,
-      starred,
-    });
   }, [activeAccount?.id, activeAccount?.type, activeAccountId, router]);
 
   useFocusEffect(
@@ -335,17 +359,33 @@ export default function HomeReadingScreen() {
       activeAccountId,
       USER_FEED_SYNC_OPTIONS,
     );
-    // 下拉指示器最多转几秒，避免 Inoreader 多源同步把 UI 卡死。
-    await Promise.race([
-      syncPromise.then(() => undefined).catch(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, 2800)),
-    ]);
+    let syncSettledEarly = false;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        syncPromise.then(
+          () => {
+            syncSettledEarly = true;
+          },
+          () => {
+            syncSettledEarly = true;
+          },
+        ),
+        new Promise<void>((resolve) => {
+          graceTimer = setTimeout(resolve, 2800);
+        }),
+      ]);
+    } finally {
+      if (graceTimer) clearTimeout(graceTimer);
+    }
     await loadAllTabs();
     setRefreshing(false);
 
     try {
       const result = await syncPromise;
-      await loadAllTabs();
+      if (!syncSettledEarly) {
+        await loadAllTabs();
+      }
       if (result.failedFeeds > 0 && result.addedOrUpdatedArticles === 0) {
         showToast(
           result.errors[0]?.message ||
@@ -532,40 +572,22 @@ export default function HomeReadingScreen() {
                   }
                   onScroll={chromeScrollHandler}
                   onMomentumScrollEnd={(event) => {
-                    const current = tabScrollMetricsRef.current[tab] ?? {
-                      y: 0,
-                      viewportHeight: 0,
-                      contentHeight: 0,
-                    };
-                    current.y = event.nativeEvent.contentOffset.y;
-                    tabScrollMetricsRef.current[tab] = current;
+                    updateTabScrollMetrics(tab, {
+                      y: event.nativeEvent.contentOffset.y,
+                    });
                   }}
                   onScrollEndDrag={(event) => {
-                    const current = tabScrollMetricsRef.current[tab] ?? {
-                      y: 0,
-                      viewportHeight: 0,
-                      contentHeight: 0,
-                    };
-                    current.y = event.nativeEvent.contentOffset.y;
-                    tabScrollMetricsRef.current[tab] = current;
+                    updateTabScrollMetrics(tab, {
+                      y: event.nativeEvent.contentOffset.y,
+                    });
                   }}
                   onLayout={(event) => {
-                    const current = tabScrollMetricsRef.current[tab] ?? {
-                      y: 0,
-                      viewportHeight: 0,
-                      contentHeight: 0,
-                    };
-                    current.viewportHeight = event.nativeEvent.layout.height;
-                    tabScrollMetricsRef.current[tab] = current;
+                    updateTabScrollMetrics(tab, {
+                      viewportHeight: event.nativeEvent.layout.height,
+                    });
                   }}
                   onContentSizeChange={(_w, contentH) => {
-                    const current = tabScrollMetricsRef.current[tab] ?? {
-                      y: 0,
-                      viewportHeight: 0,
-                      contentHeight: 0,
-                    };
-                    current.contentHeight = contentH;
-                    tabScrollMetricsRef.current[tab] = current;
+                    updateTabScrollMetrics(tab, { contentHeight: contentH });
                   }}
                   scrollEventThrottle={16}
                   contentContainerStyle={{

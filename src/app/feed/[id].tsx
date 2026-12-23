@@ -6,7 +6,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, View as RNView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
@@ -35,9 +35,14 @@ import { showToast } from '@/utils/toast';
 export default function FeedDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string }>();
-  const feedId = decodeURIComponent(
-    Array.isArray(params.id) ? params.id[0] || '' : params.id || '',
-  );
+  const rawId = Array.isArray(params.id) ? params.id[0] || '' : params.id || '';
+  const feedId = (() => {
+    try {
+      return decodeURIComponent(rawId);
+    } catch {
+      return rawId;
+    }
+  })();
   const insets = useSafeAreaInsets();
   const canvasColor = useThemeColor({}, 'background');
   const cardColor = useThemeColor({}, 'backgroundSecondary');
@@ -59,6 +64,10 @@ export default function FeedDetailScreen() {
 
   const [feed, setFeed] = useState<RssFeed | null>(null);
   const [articles, setArticles] = useState<RssArticle[]>([]);
+  const articleQueueIds = useMemo(
+    () => articles.map((article) => article.id),
+    [articles],
+  );
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [caching, setCaching] = useState(false);
@@ -100,6 +109,7 @@ export default function FeedDetailScreen() {
         contentHeight,
         direction,
       );
+      scrollMetricsRef.current.y = nextY;
       listRef.current?.scrollToOffset({
         offset: nextY,
         animated: !eInkMode,
@@ -327,7 +337,7 @@ export default function FeedDetailScreen() {
               <RssArticleCard
                 article={item}
                 showFeedBadge={false}
-                readingQueueIds={articles.map((article) => article.id)}
+                readingQueueIds={articleQueueIds}
                 onToggleStar={(target) =>
                   void toggleArticleStarState(target).then((nextStar) =>
                     setArticles((prev) =>

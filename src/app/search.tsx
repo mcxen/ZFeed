@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, View as RNView, StyleSheet, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BouncyButton } from '@/components/BouncyButton';
@@ -38,12 +38,15 @@ export default function SearchScreen() {
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [scope, setScope] = useState<SearchScope>('all');
   const [results, setResults] = useState<RssArticle[]>([]);
+  const resultQueueIds = useMemo(
+    () => results.map((article) => article.id),
+    [results],
+  );
   const [loading, setLoading] = useState(false);
 
   const runSearch = useCallback(
     async (keyword: string, targetScope: SearchScope) => {
       const trimmed = keyword.trim();
-      setSubmittedQuery(trimmed);
       if (!trimmed) {
         setResults([]);
         return;
@@ -79,7 +82,11 @@ export default function SearchScreen() {
       return;
     }
     addHistory(trimmed);
-    void runSearch(trimmed, scope);
+    if (trimmed === submittedQuery) {
+      void runSearch(trimmed, scope);
+    } else {
+      setSubmittedQuery(trimmed);
+    }
   };
 
   return (
@@ -202,7 +209,7 @@ export default function SearchScreen() {
           renderItem={({ item }) => (
             <RssArticleCard
               article={item}
-              readingQueueIds={results.map((article) => article.id)}
+              readingQueueIds={resultQueueIds}
               onToggleStar={(target) =>
                 void toggleArticleStarState(target).then((nextStar) =>
                   setResults((prev) =>

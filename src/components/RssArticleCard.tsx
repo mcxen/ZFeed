@@ -206,7 +206,7 @@ export const RssArticleCard = React.memo(
                   ]}
                   numberOfLines={2}
                 >
-                  {article.title}
+                  {article.title.trim() || '无标题'}
                 </Text>
                 {Boolean(article.summary) && (
                   <Text
@@ -300,22 +300,26 @@ export const RssArticleCard = React.memo(
             contentIdentity={`article:${article.id}`}
             options={contextOptions}
             previewContent={
-              <RNView style={styles.previewWrap}>
-                <Text style={styles.previewTitle}>{article.title}</Text>
-                <Text type="secondary" style={styles.previewMeta}>
-                  {article.feedTitle} · {publishedTime}
-                </Text>
-                <ZhihuContent
-                  objectId={article.id}
-                  type="article"
-                  content={
-                    article.contentHtml ||
-                    plainTextToHtml(article.summary || article.title)
-                  }
-                  selectable={false}
-                  variant="default"
-                />
-              </RNView>
+              contextVisible ? (
+                <RNView style={styles.previewWrap}>
+                  <Text style={styles.previewTitle}>
+                    {article.title || '无标题'}
+                  </Text>
+                  <Text type="secondary" style={styles.previewMeta}>
+                    {article.feedTitle} · {publishedTime}
+                  </Text>
+                  <ZhihuContent
+                    objectId={article.id}
+                    type="article"
+                    content={
+                      article.contentHtml ||
+                      plainTextToHtml(article.summary || article.title)
+                    }
+                    selectable={false}
+                    variant="default"
+                  />
+                </RNView>
+              ) : undefined
             }
           />
         )}
